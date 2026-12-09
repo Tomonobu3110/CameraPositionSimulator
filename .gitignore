@@ -13,3 +13,8 @@ generic-venue-with-72camera/3D-viewer-application/scene_*.json
 generic-venue-with-72camera/3D-viewer-application/out/
 generic-venue-with-72camera/3D-viewer-application/out_*/
 generic-venue-with-72camera/3D-viewer-application/*.png
+generic-venue-multi-layer/3D-viewer-application/scene.json
+generic-venue-multi-layer/3D-viewer-application/scene_*.json
+generic-venue-multi-layer/3D-viewer-application/out/
+generic-venue-multi-layer/3D-viewer-application/out_*/
+generic-venue-multi-layer/3D-viewer-application/*.png

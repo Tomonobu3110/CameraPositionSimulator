@@ -1,0 +1,143 @@
+"""電源配線の自動計画(自由配置・複数フロア対応版)。
+
+generic-venue-with-72camera/power.py との違い:
+  - 体育館全体で1本だった壁ループを、フロアごとに独立したループ(wiring_perimeter)にした
+    (1F/2F/3F...が物理的に別の手すり/壁に設置される多層会場向け)。
+  - カメラは壁沿いとは限らない(自由配置)ため、カメラ位置からそのフロアのwiring_perimeterへの
+    最近接点を求め、そこまでの垂直な「引き込み線(drop)」の長さを配線長に加える。
+    カメラがちょうど境界線上にあれば drop=0 になり、壁沿い配置(旧版)と同じ結果になる。
+
+制約は旧版と同じ:
+  ① 1タップにつき最大4台
+  ② タップ位置は、そのタップが担当するカメラ群の(周長座標上の)真ん中
+  ③ 配線はそのフロアのwiring_perimeter(矩形の辺)に沿ってのみ(＋カメラまでの最短引き込み線)
+  ④ フロアごとに、撮影対象から最も遠い角をまたぐ配線はしない
+  ⑤ フロアが違えば別系統(同じタップでフロアをまたいで給電しない)
+"""
+import numpy as np
+
+
+def seg_point(s, w, d):
+    """矩形[0,w]x[0,d]の周長座標 s([0, 2w+2d)) を矩形境界上の点 (x,y) に変換する。
+
+    経路: (0,0)→(w,0)[下辺] →(w,d)[右辺] →(0,d)[上辺] →(0,0)[左辺]。
+    """
+    p = 2 * (w + d)
+    s = s % p
+    if s <= w:
+        return (s, 0.0)
+    s -= w
+    if s <= d:
+        return (w, s)
+    s -= d
+    if s <= w:
+        return (w - s, d)
+    s -= w
+    return (0.0, d - s)
+
+
+def seg_s(x, y, w, d, eps=1e-6):
+    """矩形境界上の点 (x,y) を周長座標 s に変換する(逆変換)。境界上にあることが前提。"""
+    if abs(y) < eps:
+        return x
+    if abs(x - w) < eps:
+        return w + y
+    if abs(y - d) < eps:
+        return w + d + (w - x)
+    if abs(x) < eps:
+        return w + d + w + (d - y)
+    raise ValueError(f"({x}, {y}) は矩形の境界上にありません")
+
+
+def corner_breakpoints(w, d):
+    """4隅の周長座標。seg_point/seg_s の区分点と対応する。"""
+    return [0.0, w, w + d, 2 * w + d]
+
+
+def project_to_rect(x, y, w, d):
+    """点(x,y)から矩形[0,w]x[0,d]の境界までの最近接点と距離を返す。
+
+    点が境界上にあれば距離0(その点自身)。矩形の内外どちらにあっても、4辺それぞれへの
+    垂線の足のうち最も近いものを採用する(壁沿い配置ならこれが常に距離0になる)。
+    """
+    xc, yc = min(max(x, 0.0), w), min(max(y, 0.0), d)
+    candidates = [
+        ((xc, 0.0), abs(y - 0.0) if 0 <= x <= w else np.hypot(x - xc, y)),
+        ((xc, d), abs(y - d) if 0 <= x <= w else np.hypot(x - xc, y - d)),
+        ((0.0, yc), abs(x - 0.0) if 0 <= y <= d else np.hypot(x, y - yc)),
+        ((w, yc), abs(x - w) if 0 <= y <= d else np.hypot(x - w, y - yc)),
+    ]
+    return min(candidates, key=lambda c: c[1])
+
+
+def far_corner(w, d, target_xy):
+    """撮影対象の中心から最も遠い矩形の角と、その周長座標を返す。"""
+    corners = [(0.0, 0.0), (w, 0.0), (w, d), (0.0, d)]
+    s_list = corner_breakpoints(w, d)
+    cx, cy = target_xy
+    i = int(np.argmax([np.hypot(x - cx, y - cy) for x, y in corners]))
+    return corners[i], s_list[i]
+
+
+def wall_path(s_a, s_b, corner_s, w, d):
+    """禁止角(corner_s)を起点とした補正後座標 s_a, s_b(いずれも[0, P)、s_a<=s_b)の間を、
+    矩形の境界に沿ってたどった折れ線(経由する角を含む)を返す。"""
+    p = 2 * (w + d)
+    raw_a = (corner_s + s_a) % p
+    forward_len = s_b - s_a
+    pts_s = [raw_a]
+    for bp in corner_breakpoints(w, d):
+        rel = (bp - raw_a) % p
+        if 0 < rel < forward_len:
+            pts_s.append(raw_a + rel)
+    pts_s.append(raw_a + forward_len)
+    return [seg_point(s, w, d) for s in pts_s]
+
+
+def compute_power_plan(floors, target_xy, cam_defs, group_size=4):
+    """floors: {floor_id: {"height":, "wiring_perimeter": {"x","y","width","depth"}}} (順序保持)
+    target_xy: 撮影対象エリア中心(x, y)。cam_defs: {camera_id: {"x","y","floor",...}}
+
+    戻り値: {floor_id: {"far_corner_xy": (x,y), "taps": [tap, ...]}, ...}
+    tap = {"id","floor","xy","cameras": [{"id","path":[(x,y),...],"length","drop"}]}
+    """
+    result = {}
+    for floor_id, finfo in floors.items():
+        wp = finfo["wiring_perimeter"]
+        w, d, ox, oy = wp["width"], wp["depth"], wp["x"], wp["y"]
+        p = 2 * (w + d)
+        corner_xy, corner_s = far_corner(w, d, (target_xy[0] - ox, target_xy[1] - oy))
+
+        ids = [cid for cid, c in cam_defs.items() if c["floor"] == floor_id]
+        proj, drop = {}, {}
+        for cid in ids:
+            c = cam_defs[cid]
+            p_local, dist = project_to_rect(c["x"] - ox, c["y"] - oy, w, d)
+            proj[cid], drop[cid] = p_local, dist
+
+        def adjusted_s(cid):
+            px, py = proj[cid]
+            return (seg_s(px, py, w, d) - corner_s) % p
+
+        ids_sorted = sorted(ids, key=adjusted_s)
+        taps = []
+        for k in range(0, len(ids_sorted), group_size):
+            chunk = ids_sorted[k:k + group_size]
+            s_vals = {cid: adjusted_s(cid) for cid in chunk}
+            s_mean = float(np.mean(list(s_vals.values())))
+            tap_local = seg_point((corner_s + s_mean) % p, w, d)
+            tap_xy = (tap_local[0] + ox, tap_local[1] + oy)
+            cameras = []
+            for cid in chunk:
+                s = s_vals[cid]
+                lo, hi = (s, s_mean) if s <= s_mean else (s_mean, s)
+                path_local = wall_path(lo, hi, corner_s, w, d)
+                if s > s_mean:
+                    path_local = list(reversed(path_local))  # 常に「カメラ投影点 -> タップ」の向きに揃える
+                c = cam_defs[cid]
+                path = [(c["x"], c["y"])] + [(px + ox, py + oy) for px, py in path_local]
+                cameras.append({"id": cid, "path": path, "length": abs(s_mean - s) + drop[cid], "drop": drop[cid]})
+            taps.append({"id": f"PWR_{floor_id}_{len(taps) + 1:02d}", "floor": floor_id,
+                         "xy": tap_xy, "cameras": cameras})
+        result[floor_id] = {"far_corner_xy": (corner_xy[0] + ox, corner_xy[1] + oy), "taps": taps}
+    return result
