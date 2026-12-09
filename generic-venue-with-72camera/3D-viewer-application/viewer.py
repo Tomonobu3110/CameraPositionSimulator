@@ -1,12 +1,20 @@
-"""汎用72カメラ配置ビューア: 平面図でカメラを選ぶと、そのカメラから見た撮影対象エリア(赤)を描画する。
+"""汎用72カメラ配置ビューア。
+
+タブ1「Placement / FOV」: 平面図でカメラを選ぶと、そのカメラから見た撮影対象エリア(赤)を描画する。
+タブ2「Power Wiring」: 体育館の壁沿いに自動計画した電源タップとケーブルルートを平面図上に表示する。
+                       選択中のタップのケーブルだけ濃い色+配線長表示、他は目立たない色+長さ非表示。
 
 basketball-court-with-72camera/3D-viewer-application/viewer.py がベース。体育館・撮影対象エリアの
 寸法に応じて generate_scene.py が自動配置した72台のカメラを対象とする点、カメラの高さ(1F/2F)を
-ビューア上で切り替えられる点が異なる。--config を指定すると、't'キーで切り替えた1F/2Fの結果を
-そのコンフィグファイルの camera_groups フィールドに自動保存する(次回 generate_scene.py 実行時に反映される)。
+ビューア上で切り替えられる点、電源配線タブを持つ点が異なる。--config を指定すると、
+タブ1の't'キーで切り替えた1F/2Fの結果をそのコンフィグファイルの camera_groups に自動保存する
+(電源配線はこの1F/2F割り当てから毎フレーム再計算されるため、切替は配線計画にも反映される)。
 
-操作: 平面図クリック=カメラ選択 / n,→=次 / p,←=前 / z,x=焦点距離 -/+ / a,s=F値 -/+ /
-      t=1F/2F高さ切替(--config指定時は自動保存) / c=画像保存 / q,Esc=終了
+操作:
+  共通        : 上部のタブをクリック、または 1/2キーでタブ切替 / c=画像保存 / q,Esc=終了
+  Placement/FOV: 平面図クリック=カメラ選択 / n,→=次 / p,←=前 / z,x=焦点距離 -/+ / a,s=F値 -/+ /
+                 t=1F/2F高さ切替(--config指定時は自動保存)
+  Power Wiring : 平面図クリック=電源タップ選択 / n,→=次 / p,←=前
 """
 import argparse
 import json
@@ -16,12 +24,17 @@ import cv2
 import numpy as np
 
 from camera import FNUMBERS, FOCALS, depth_of_field, intrinsics
+from power import compute_power_plan
 from world import RED, World
 
-VIEW_W = 1024        # カメラビューの表示幅 [px] (3840x2160 を縮小)
+VIEW_W = 1024        # 右パネルの表示幅 [px]
 PLAN_W = 560         # 平面図の幅 [px]
+TAB_H = 36           # タブバーの高さ [px]
 PINK, GREEN, YELLOW = (240, 200, 248), (155, 219, 155), (0, 230, 255)
+DIM_PINK, DIM_GREEN = (110, 90, 115), (70, 100, 70)
+WHITE, GRAY_TXT = (235, 235, 235), (170, 170, 170)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+TABS = ["1: Placement / FOV", "2: Power Wiring"]
 
 
 def draw_segments(img, uv, color, thick):
@@ -41,13 +54,11 @@ def render_view(world, cam_full, fnum, group):
     for _, segs, color, thick in world.layers:
         draw_segments(img, cam.project_segments(segs), color, thick)
 
-    # 撮影対象エリアのスクリーン上の範囲(フル解像度換算)
     uv = cam_full.project_segments(world.red).reshape(-1, 2)
     W, H = cam_full.size
     x0, y0 = uv.min(0)
     x1, y1 = uv.max(0)
     inside = x0 >= 0 and y0 >= 0 and x1 <= W and y1 <= H
-    # 被写界深度(ピントは対象エリア中心)と、対象エリアまでの距離範囲
     m = world.scene["camera_model"]
     focal = cam_full.K[0, 0] * m["sensor_width_mm"] / W
     dist = np.linalg.norm(cam_full.position - world.target)
@@ -72,6 +83,26 @@ def render_view(world, cam_full, fnum, group):
     return img
 
 
+def render_power_info(tap, w, h):
+    """選択中タップの情報(カメラ別の配線長・合計)を表示するテキストパネル。"""
+    img = np.full((h, w, 3), 40, np.uint8)
+    if tap is None:
+        cv2.putText(img, "(no power tap)", (16, 36), FONT, 0.7, GRAY_TXT, 1, cv2.LINE_AA)
+        return img
+    lines = [f"{tap['id']}   floor={tap['floor']}   cameras={len(tap['cameras'])}",
+             f"tap position: ({tap['xy'][0]:.2f}, {tap['xy'][1]:.2f}) m",
+             ""]
+    total = 0.0
+    for c in sorted(tap["cameras"], key=lambda c: c["id"]):
+        lines.append(f"  {c['id']:<8s} cable length = {c['length']:5.2f} m")
+        total += c["length"]
+    lines += ["", f"total cable length (this tap): {total:.2f} m"]
+    img[:16 + 28 * len(lines)] //= 3
+    for i, t in enumerate(lines):
+        cv2.putText(img, t, (16, 30 + 28 * i), FONT, 0.6, WHITE, 1, cv2.LINE_AA)
+    return img
+
+
 class Plan:
     """平面図(上=+Y)。"""
 
@@ -87,11 +118,15 @@ class Plan:
         xy = np.asarray(xy, float)
         return np.stack([(xy[..., 0] - self.lo[0]) * self.s, self.h - (xy[..., 1] - self.lo[1]) * self.s], -1)
 
-    def render(self, sel, cam, ids, groups):
+    def _background(self):
         img = np.full((self.h, PLAN_W, 3), 30, np.uint8)
         for _, segs, color, thick in self.world.layers:
             for a, b in self.px(segs[:, :, :2]):
                 cv2.line(img, tuple(map(int, a)), tuple(map(int, b)), color, 1 if thick < 3 else 2, cv2.LINE_AA)
+        return img
+
+    def render(self, sel, cam, ids, groups):
+        img = self._background()
         c = self.px(cam.position[:2])
         for u in (0, cam.size[0]):                     # 画像左右端の視線を平面に投影(水平画角)
             ray = cam.R.T @ np.linalg.solve(cam.K, [u, cam.size[1] / 2, 1])
@@ -105,35 +140,63 @@ class Plan:
                 cv2.circle(img, p, 9, YELLOW, 2, cv2.LINE_AA)
         return img
 
+    def render_power(self, power_plan, flat_taps, sel_idx):
+        img = self._background()
+        for cid, cd in self.world.cam_defs.items():    # カメラは淡い点として背景に表示
+            p = tuple(map(int, self.px((cd["x"], cd["y"]))))
+            cv2.circle(img, p, 3, (120, 120, 120), -1, cv2.LINE_AA)
+        fc = tuple(map(int, self.px(power_plan["far_corner_xy"])))
+        cv2.drawMarker(img, fc, RED, cv2.MARKER_TILTED_CROSS, 14, 2)   # 配線禁止角
+
+        sel_id = flat_taps[sel_idx]["id"] if flat_taps and 0 <= sel_idx < len(flat_taps) else None
+        for floor in ("1F", "2F"):
+            bright, dim = (GREEN, DIM_GREEN) if floor == "1F" else (PINK, DIM_PINK)
+            for tap in power_plan[floor]:
+                is_sel = tap["id"] == sel_id
+                color, thick = (bright, 3) if is_sel else (dim, 1)
+                for route in tap["cameras"]:
+                    pts = [tuple(map(int, self.px(p))) for p in route["path"]]
+                    for a, b in zip(pts[:-1], pts[1:]):
+                        cv2.line(img, a, b, color, thick, cv2.LINE_AA)
+                    if is_sel:
+                        mid = pts[len(pts) // 2]
+                        cv2.putText(img, f"{route['length']:.1f}m", (mid[0] + 4, mid[1] - 4),
+                                    FONT, 0.4, WHITE, 1, cv2.LINE_AA)
+                tp = tuple(map(int, self.px(tap["xy"])))
+                size = 10 if is_sel else 7
+                cv2.drawMarker(img, tp, YELLOW if is_sel else color, cv2.MARKER_SQUARE, size, 2)
+        return img
+
     def nearest(self, x, y, ids):
         d = [np.hypot(*(self.px((self.world.cam_defs[cid]["x"], self.world.cam_defs[cid]["y"])) - (x, y)))
              for cid in ids]
         return int(np.argmin(d))
 
-
-def save_camera_groups(config_path, groups):
-    """現在の1F/2F割り当てを、入力コンフィグJSONの camera_groups フィールドへ書き戻す。
-
-    gym/target_area など他のフィールドはそのまま保持し、camera_groups だけ置き換える。
-    次回 generate_scene.py --config <このファイル> を実行すると、奇数/偶数の既定ルールより
-    この割り当てが優先される。"""
-    with open(config_path, encoding="utf-8") as f:
-        cfg = json.load(f)
-    cfg["camera_groups"] = dict(groups)
-    with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    def nearest_tap(self, x, y, flat_taps):
+        if not flat_taps:
+            return 0
+        d = [np.hypot(*(self.px(t["xy"]) - (x, y))) for t in flat_taps]
+        return int(np.argmin(d))
 
 
-def compose(world, plan, ids, sel, groups, focal, fnum, config_path=None):
+def draw_tabs(width, active):
+    img = np.full((TAB_H, width, 3), 50, np.uint8)
+    half = width // 2
+    for i, (label, x0, x1) in enumerate([(TABS[0], 0, half), (TABS[1], half, width)]):
+        if i == active:
+            cv2.rectangle(img, (x0, 0), (x1 - 1, TAB_H - 1), (90, 90, 90), -1)
+        cv2.putText(img, label, (x0 + 16, TAB_H - 11), FONT, 0.6,
+                    WHITE if i == active else GRAY_TXT, 1, cv2.LINE_AA)
+    cv2.line(img, (half, 0), (half, TAB_H), (20, 20, 20), 1)
+    return img
+
+
+def compose_placement(world, plan, ids, sel, groups, focal, fnum, config_path):
     cid = ids[sel]
     group = groups[cid]
     cam = world.make_camera(cid, group)
     cam = cam.with_K(intrinsics(focal, world.scene["camera_model"]["sensor_width_mm"], *cam.size))
     view, pl = render_view(world, cam, fnum, group), plan.render(sel, cam, ids, groups)
-    h = max(view.shape[0], pl.shape[0])
-    out = np.zeros((h, PLAN_W + view.shape[1], 3), np.uint8)
-    out[:pl.shape[0], :PLAN_W] = pl
-    out[:view.shape[0], PLAN_W:] = view
     help_ = ["click: select camera", "n / ->: next   p / <-: prev",
              "z / x: focal length -/+   a / s: F-number -/+",
              "t: toggle 1F/2F height   c: save image   q / Esc: quit",
@@ -141,9 +204,45 @@ def compose(world, plan, ids, sel, groups, focal, fnum, config_path=None):
              "yellow lines: horizontal FOV",
              f"config: {config_path} (t key auto-saves 1F/2F)" if config_path else
              "config: (none) -- 't' only changes height in memory"]
+    h = max(view.shape[0], pl.shape[0] + 40 + 24 * len(help_))
+    body = np.zeros((h, PLAN_W + view.shape[1], 3), np.uint8)
+    body[:pl.shape[0], :PLAN_W] = pl
+    body[:view.shape[0], PLAN_W:] = view
     for i, t in enumerate(help_):
-        cv2.putText(out, t, (12, pl.shape[0] + 28 + 24 * i), FONT, 0.55, (200, 200, 200), 1, cv2.LINE_AA)
-    return out
+        cv2.putText(body, t, (12, pl.shape[0] + 28 + 24 * i), FONT, 0.55, GRAY_TXT, 1, cv2.LINE_AA)
+    return np.vstack([draw_tabs(body.shape[1], 0), body])
+
+
+def compose_power(world, plan, power_plan, flat_taps, sel_idx):
+    pl = plan.render_power(power_plan, flat_taps, sel_idx)
+    tap = flat_taps[sel_idx] if flat_taps and 0 <= sel_idx < len(flat_taps) else None
+    help_ = ["click: select power tap", "n / ->: next   p / <-: prev   c: save image   q / Esc: quit",
+             "bright/thick cable = selected tap   dim/thin cable = other taps (length hidden)",
+             "pink square=2F tap  green square=1F tap   red X = farthest corner from target (no cable crosses it)",
+             f"taps: 1F={len(power_plan['1F'])}  2F={len(power_plan['2F'])}  "
+             f"(group size <= 4 cameras/tap, 1F/2F wired separately)"]
+    h = pl.shape[0] + 40 + 24 * len(help_)
+    info = render_power_info(tap, VIEW_W, h)
+    body = np.zeros((h, PLAN_W + VIEW_W, 3), np.uint8)
+    body[:pl.shape[0], :PLAN_W] = pl
+    body[:, PLAN_W:] = info
+    for i, t in enumerate(help_):
+        cv2.putText(body, t, (12, pl.shape[0] + 28 + 24 * i), FONT, 0.55, GRAY_TXT, 1, cv2.LINE_AA)
+    return np.vstack([draw_tabs(body.shape[1], 1), body])
+
+
+def save_camera_groups(config_path, groups):
+    """現在の1F/2F割り当てを、入力コンフィグJSONの camera_groups フィールドへ書き戻す。
+
+    gym/target_area など他のフィールドはそのまま保持し、camera_groups だけ置き換える。
+    次回 generate_scene.py --config <このファイル> を実行すると、奇数/偶数の既定ルールより
+    この割り当てが優先される。電源配線はビューア側で毎フレーム groups から再計算するため、
+    保存しなくても配線タブには即座に反映される。"""
+    with open(config_path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    cfg["camera_groups"] = dict(groups)
+    with open(config_path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
 
 
 def main():
@@ -151,7 +250,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", default=os.path.join(here, "scene.json"))
     ap.add_argument("--camera", default=None, help="初期選択カメラID (例: CAM01)")
-    ap.add_argument("--export", metavar="DIR", help="全カメラの画像をDIRに書き出して終了")
+    ap.add_argument("--export", metavar="DIR", help="全カメラの画像(Placement/FOVタブ)をDIRに書き出して終了")
     ap.add_argument("--config", default=None,
                      help="入力コンフィグJSON(generate_scene.pyに渡したもの)。指定すると"
                           "'t'キーでの1F/2F切替結果をこのファイルのcamera_groupsに自動保存する")
@@ -162,10 +261,8 @@ def main():
     ids = world.ids
     sel = ids.index(args.camera) if args.camera else 0
     m = world.scene["camera_model"]
-    # カメラごとのレンズ設定 [焦点距離index, F値index]。未指定は camera_model の値
     lens = {cid: [FOCALS.index(world.cam_defs[cid].get("focal_mm", m["focal_length_mm"])),
                   FNUMBERS.index(world.cam_defs[cid].get("f_number", m["f_number"]))] for cid in ids}
-    # カメラごとの現在のグループ(1F/2F)。初期値は配置時のgroupで、't'キーで切替可能
     groups = {cid: world.cam_defs[cid]["group"] for cid in ids}
     params = lambda cid: (FOCALS[lens[cid][0]], FNUMBERS[lens[cid][1]])
 
@@ -173,16 +270,35 @@ def main():
         os.makedirs(args.export, exist_ok=True)
         for i, cid in enumerate(ids):
             cv2.imwrite(os.path.join(args.export, f"{cid}.png"),
-                        compose(world, plan, ids, i, groups, *params(cid), config_path=args.config))
+                        compose_placement(world, plan, ids, i, groups, *params(cid), args.config))
         print(f"{len(ids)} images -> {args.export}")
         return
 
+    target_xy = (world.target[0], world.target[1])
+
+    def recompute_power():
+        pp = compute_power_plan(world.gym["width"], world.gym["depth"], target_xy, world.cam_defs, groups)
+        flat = pp["1F"] + pp["2F"]
+        return pp, flat
+
     win = "generic 72-camera viewer"
-    state = {"sel": sel}
+    state = {"sel": sel, "tab": 0, "power_sel": 0}
+    ctx = {}
+    ctx["power_plan"], ctx["flat_taps"] = recompute_power()
 
     def on_mouse(ev, x, y, *_):
-        if ev == cv2.EVENT_LBUTTONDOWN and x < PLAN_W:
-            state["sel"] = plan.nearest(x, y, ids)
+        if ev != cv2.EVENT_LBUTTONDOWN:
+            return
+        if y < TAB_H:
+            state["tab"] = 0 if x < (PLAN_W + VIEW_W) // 2 else 1
+            return
+        yy = y - TAB_H
+        if x >= PLAN_W:
+            return
+        if state["tab"] == 0:
+            state["sel"] = plan.nearest(x, yy, ids)
+        else:
+            state["power_sel"] = plan.nearest_tap(x, yy, ctx["flat_taps"])
 
     cv2.namedWindow(win, cv2.WINDOW_AUTOSIZE)
     cv2.setMouseCallback(win, on_mouse)
@@ -190,34 +306,51 @@ def main():
     while True:
         cid = ids[state["sel"]]
         cur = lens[cid]
-        key_state = (cid, *cur, groups[cid])
+        if state["tab"] == 1:
+            ctx["power_plan"], ctx["flat_taps"] = recompute_power()
+            n_taps = len(ctx["flat_taps"])
+            state["power_sel"] = max(0, min(state["power_sel"], n_taps - 1)) if n_taps else 0
+        key_state = (state["tab"], cid, *cur, groups[cid], state["power_sel"],
+                     tuple(sorted(groups.items())) if state["tab"] == 1 else None)
         if shown != key_state:
             shown = key_state
-            img = compose(world, plan, ids, state["sel"], groups, *params(cid), config_path=args.config)
+            if state["tab"] == 0:
+                img = compose_placement(world, plan, ids, state["sel"], groups, *params(cid), args.config)
+            else:
+                img = compose_power(world, plan, ctx["power_plan"], ctx["flat_taps"], state["power_sel"])
             cv2.imshow(win, img)
         k = cv2.waitKeyEx(30)
         if k in (ord("q"), 27) or cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
             break
-        if k in (ord("n"), 2555904, 65363):            # n / → (Windows, Linux)
-            state["sel"] = (state["sel"] + 1) % len(ids)
+        if k == ord("1"):
+            state["tab"] = 0
+        elif k == ord("2"):
+            state["tab"] = 1
+        elif k in (ord("n"), 2555904, 65363):            # n / → (Windows, Linux)
+            if state["tab"] == 0:
+                state["sel"] = (state["sel"] + 1) % len(ids)
+            elif ctx["flat_taps"]:
+                state["power_sel"] = (state["power_sel"] + 1) % len(ctx["flat_taps"])
         elif k in (ord("p"), 2424832, 65361):          # p / ←
-            state["sel"] = (state["sel"] - 1) % len(ids)
-        elif k == ord("z"):
+            if state["tab"] == 0:
+                state["sel"] = (state["sel"] - 1) % len(ids)
+            elif ctx["flat_taps"]:
+                state["power_sel"] = (state["power_sel"] - 1) % len(ctx["flat_taps"])
+        elif state["tab"] == 0 and k == ord("z"):
             cur[0] = max(cur[0] - 1, 0)
-        elif k == ord("x"):
+        elif state["tab"] == 0 and k == ord("x"):
             cur[0] = min(cur[0] + 1, len(FOCALS) - 1)
-        elif k == ord("a"):
+        elif state["tab"] == 0 and k == ord("a"):
             cur[1] = max(cur[1] - 1, 0)
-        elif k == ord("s"):
+        elif state["tab"] == 0 and k == ord("s"):
             cur[1] = min(cur[1] + 1, len(FNUMBERS) - 1)
-        elif k == ord("t"):
+        elif state["tab"] == 0 and k == ord("t"):
             groups[cid] = "2F" if groups[cid] == "1F" else "1F"
             if args.config:
                 save_camera_groups(args.config, groups)
                 print(f"{cid} -> {groups[cid]}  (saved to {args.config})")
         elif k == ord("c"):
-            f, n = params(cid)
-            cv2.imwrite(f"{cid}_{groups[cid]}_{f}mm_F{n:g}.png", img)
+            cv2.imwrite(f"view_tab{state['tab']}.png", img)
     cv2.destroyAllWindows()
 
 
