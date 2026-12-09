@@ -1,0 +1,15 @@
+# 別件・分析対象外(このリポジトリにはコミットしない)
+basketball-court-with-72camera/
+blue_sakuya/
+PROJECT_STRUCTURE.md
+
+# Python
+__pycache__/
+*.pyc
+
+# 生成物(generate_scene.py / viewer.py --export の出力)
+generic-venue-with-72camera/3D-viewer-application/scene.json
+generic-venue-with-72camera/3D-viewer-application/scene_*.json
+generic-venue-with-72camera/3D-viewer-application/out/
+generic-venue-with-72camera/3D-viewer-application/out_*/
+generic-venue-with-72camera/3D-viewer-application/*.png
