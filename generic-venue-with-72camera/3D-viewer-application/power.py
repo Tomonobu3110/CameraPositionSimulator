@@ -110,7 +110,7 @@ def compute_power_plan(gym_w, gym_d, target_xy, cam_defs, groups, group_size=4):
                 lo, hi = (s, s_mean) if s <= s_mean else (s_mean, s)
                 path = wall_path(lo, hi, corner_s, gym_w, gym_d)
                 if s > s_mean:
-                    path = list(reversed(path))  # tap -> camera の向きに揃える
+                    path = list(reversed(path))  # camera -> tap の向きに揃える(常に先頭がカメラ側)
                 cameras.append({"id": cid, "path": path, "length": abs(s_mean - s)})
             taps.append({"id": f"PWR_{floor}_{len(taps) + 1:02d}", "floor": floor,
                          "xy": tap_xy, "cameras": cameras})

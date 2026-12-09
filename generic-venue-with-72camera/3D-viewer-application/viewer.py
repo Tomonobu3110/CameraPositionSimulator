@@ -142,13 +142,20 @@ class Plan:
 
     def render_power(self, power_plan, flat_taps, sel_idx):
         img = self._background()
-        for cid, cd in self.world.cam_defs.items():    # カメラは淡い点として背景に表示
+        sel_id = flat_taps[sel_idx]["id"] if flat_taps and 0 <= sel_idx < len(flat_taps) else None
+        floor_of = {route["id"]: floor for floor in ("1F", "2F")
+                    for tap in power_plan[floor] for route in tap["cameras"]}
+
+        # 背景: 全カメラをフロア別の色で表示(選択タップの4台は後で上書きして強調)
+        for cid, cd in self.world.cam_defs.items():
+            bright, dim = (GREEN, DIM_GREEN) if floor_of.get(cid, "1F") == "1F" else (PINK, DIM_PINK)
             p = tuple(map(int, self.px((cd["x"], cd["y"]))))
-            cv2.circle(img, p, 3, (120, 120, 120), -1, cv2.LINE_AA)
+            cv2.circle(img, p, 4, dim, -1, cv2.LINE_AA)
+            cv2.circle(img, p, 4, bright, 1, cv2.LINE_AA)   # 明るい色の輪郭で少し目立たせる
+
         fc = tuple(map(int, self.px(power_plan["far_corner_xy"])))
         cv2.drawMarker(img, fc, RED, cv2.MARKER_TILTED_CROSS, 14, 2)   # 配線禁止角
 
-        sel_id = flat_taps[sel_idx]["id"] if flat_taps and 0 <= sel_idx < len(flat_taps) else None
         for floor in ("1F", "2F"):
             bright, dim = (GREEN, DIM_GREEN) if floor == "1F" else (PINK, DIM_PINK)
             for tap in power_plan[floor]:
@@ -162,9 +169,13 @@ class Plan:
                         mid = pts[len(pts) // 2]
                         cv2.putText(img, f"{route['length']:.1f}m", (mid[0] + 4, mid[1] - 4),
                                     FONT, 0.4, WHITE, 1, cv2.LINE_AA)
+                        cam_p = pts[0]  # path は camera -> tap の向きに揃えてある
+                        cv2.circle(img, cam_p, 7, bright, -1, cv2.LINE_AA)
+                        cv2.circle(img, cam_p, 10, YELLOW, 2, cv2.LINE_AA)
                 tp = tuple(map(int, self.px(tap["xy"])))
-                size = 10 if is_sel else 7
-                cv2.drawMarker(img, tp, YELLOW if is_sel else color, cv2.MARKER_SQUARE, size, 2)
+                cv2.drawMarker(img, tp, bright, cv2.MARKER_SQUARE, 10 if is_sel else 8, 2)  # タップ自体は常に明るい色
+                if is_sel:
+                    cv2.drawMarker(img, tp, YELLOW, cv2.MARKER_SQUARE, 16, 2)                # 選択中は黄色い枠を重ねる
         return img
 
     def nearest(self, x, y, ids):
