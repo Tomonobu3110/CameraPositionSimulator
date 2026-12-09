@@ -7,12 +7,21 @@ generic-venue-with-72camera/power.py との違い:
     最近接点を求め、そこまでの垂直な「引き込み線(drop)」の長さを配線長に加える。
     カメラがちょうど境界線上にあれば drop=0 になり、壁沿い配置(旧版)と同じ結果になる。
 
-制約は旧版と同じ:
-  ① 1タップにつき最大4台
+制約:
+  ① 1タップにつき最大4台、かつタップ→各カメラの配線長(壁沿い+引き込み線)は max_cable_len 以内
   ② タップ位置は、そのタップが担当するカメラ群の(周長座標上の)真ん中
   ③ 配線はそのフロアのwiring_perimeter(矩形の辺)に沿ってのみ(＋カメラまでの最短引き込み線)
   ④ フロアごとに、撮影対象から最も遠い角をまたぐ配線はしない
   ⑤ フロアが違えば別系統(同じタップでフロアをまたいで給電しない)
+
+①の配線長制約のため、グルーピングは固定4台ずつの単純な分割ではなく、周長座標でソートした並びを
+先頭から貪欲に伸ばしていき、「4台を超える」か「そのグループの誰か1台でも配線長がmax_cable_lenを
+超える」直前で区切る方式にしている(group_by_distance)。そのため、カメラが密集している区間は
+4台1タップ、離れている区間はそれより少ない台数で1タップ、というように自動的に調整される。
+
+②のタップ位置が「カメラの列から離れない」ようにするには、各フロアの wiring_perimeter を
+そのフロアの実際のカメラ位置にできるだけフィットした矩形にしておく必要がある(体育館全体の外壁の
+矩形をそのまま使うと、壁から離れた位置にカメラがあるフロアではタップが大きくズレる)。
 """
 import numpy as np
 
@@ -94,9 +103,34 @@ def wall_path(s_a, s_b, corner_s, w, d):
     return [seg_point(s, w, d) for s in pts_s]
 
 
-def compute_power_plan(floors, target_xy, cam_defs, group_size=4):
+def group_by_distance(ids_sorted, adjusted_s, drop, group_size, max_cable_len):
+    """周長座標でソート済みのカメラ列を先頭から貪欲に伸ばし、「group_size台を超える」か
+    「グループ内の誰か1台でも(タップ-カメラ間の)配線長がmax_cable_lenを超える」直前で
+    区切っていく。どちらの条件も満たせず1台も追加できない(その1台だけでdropがmax_cable_lenを
+    超えている)場合でも、最低1台は確保して先に進む(配線長が制約を超えたままになるが、
+    壁から極端に離れたカメラを無限ループさせないためのフォールバック)。"""
+    groups = []
+    i, n = 0, len(ids_sorted)
+    while i < n:
+        best_end = i + 1
+        for end in range(i + 1, min(i + group_size, n) + 1):
+            chunk = ids_sorted[i:end]
+            s_vals = [adjusted_s(cid) for cid in chunk]
+            s_mean = sum(s_vals) / len(s_vals)
+            lengths = [abs(s_mean - s) + drop[cid] for s, cid in zip(s_vals, chunk)]
+            if max(lengths) <= max_cable_len:
+                best_end = end
+            else:
+                break
+        groups.append(ids_sorted[i:best_end])
+        i = best_end
+    return groups
+
+
+def compute_power_plan(floors, target_xy, cam_defs, group_size=4, max_cable_len=5.0):
     """floors: {floor_id: {"height":, "wiring_perimeter": {"x","y","width","depth"}}} (順序保持)
     target_xy: 撮影対象エリア中心(x, y)。cam_defs: {camera_id: {"x","y","floor",...}}
+    group_size: 1タップあたりの最大カメラ台数。max_cable_len: タップ-カメラ間の配線長の上限 [m]。
 
     戻り値: {floor_id: {"far_corner_xy": (x,y), "taps": [tap, ...]}, ...}
     tap = {"id","floor","xy","cameras": [{"id","path":[(x,y),...],"length","drop"}]}
@@ -121,8 +155,7 @@ def compute_power_plan(floors, target_xy, cam_defs, group_size=4):
 
         ids_sorted = sorted(ids, key=adjusted_s)
         taps = []
-        for k in range(0, len(ids_sorted), group_size):
-            chunk = ids_sorted[k:k + group_size]
+        for chunk in group_by_distance(ids_sorted, adjusted_s, drop, group_size, max_cable_len):
             s_vals = {cid: adjusted_s(cid) for cid in chunk}
             s_mean = float(np.mean(list(s_vals.values())))
             tap_local = seg_point((corner_s + s_mean) % p, w, d)
