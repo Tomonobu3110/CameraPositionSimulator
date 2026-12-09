@@ -141,12 +141,24 @@ python viewer.py
 変換後の `wiring_perimeter` は元シーンの体育館矩形を全フロア共用でそのまま使う(壁沿い配置なので
 これで問題ない)。`configs/atsugi_converted.json` は厚木の configs/atsugi.json から変換したサンプル。
 
+同じスクリプトで `basketball-court-with-72camera`(写真から手動でプロットした、厚木のオリジナルの
+71台配置)の `scene.json` も変換できる(撮影対象エリアが `red_area` という名前・`target_height`
+省略という違いを自動で吸収する)。`configs/atsugi_original.json` がその変換結果。
+
+```
+python convert_scene.py --in ../../basketball-court-with-72camera/3D-viewer-application/scene.json \
+    --out configs/atsugi_original.json
+```
+
 ## ファイル
 
 - `generate_scene.py` — venueコンフィグから、各カメラのレンズ(焦点距離・F値)を自動選定して `scene.json` を生成
-- `convert_scene.py` — `generic-venue-with-72camera` が生成した `scene.json` をvenueコンフィグ形式に変換
+- `convert_scene.py` — `generic-venue-with-72camera`/`basketball-court-with-72camera` の `scene.json` を
+  venueコンフィグ形式に変換
 - `configs/blue_sakuya.json` — 桷志田体育館(ハンドボール、1F/2F/3F・自由配置)のコンフィグ例
 - `configs/atsugi_converted.json` — 厚木(`generic-venue-with-72camera/configs/atsugi.json`)から
+  `convert_scene.py` で変換したコンフィグ例
+- `configs/atsugi_original.json` — 厚木のオリジナル71台配置(`basketball-court-with-72camera`)から
   `convert_scene.py` で変換したコンフィグ例
 - `scene.json` — 生成されたシーン定義データ(`generate_scene.py`の出力。手で編集しても可)
 - `world.py` — `scene.json` からワールド座標系の線分ジオメトリとカメラを構築(フロア数は可変)

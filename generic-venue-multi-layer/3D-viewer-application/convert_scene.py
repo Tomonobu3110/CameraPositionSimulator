@@ -1,9 +1,12 @@
-"""generic-venue-with-72camera が生成した scene.json を、generic-venue-multi-layer の
-venueコンフィグ形式に変換する。
+"""generic-venue-with-72camera または basketball-court-with-72camera が持つ scene.json を、
+generic-venue-multi-layer の venueコンフィグ形式に変換する。
 
-厚木(configs/atsugi.json)のような「壁沿い自動配置」のアプリで作ったシーンを、自由配置・複数フロア
-対応のこちらのビューアでもそのまま確認したいときに使う。カメラの(x,y)・フロア(group)・レンズ
-(focal_mm/f_number)は変換元の値をそのまま使う(再計算しない)ため、見え方は変換元と変わらない。
+厚木(configs/atsugi.json、壁沿い自動配置)や、basketball-court-with-72camera(写真から手動で
+プロットした厚木のオリジナル配置)のシーンを、自由配置・複数フロア対応のこちらのビューアでも
+そのまま確認したいときに使う。カメラの(x,y)・フロア(group)・レンズ(focal_mm/f_number)は変換元の
+値をそのまま使う(再計算しない)ため、見え方は変換元と変わらない。撮影対象エリアが "target_area"
+という名前(generic-venue-with-72camera)でも "red_area" という名前(basketball-court-with-72camera)
+でも読める。
 
 使用例:
     # 1) generic-venue-with-72camera 側で先にシーンを生成しておく
@@ -14,6 +17,10 @@ venueコンフィグ形式に変換する。
     cd ../../generic-venue-multi-layer/3D-viewer-application
     python convert_scene.py --in ../../generic-venue-with-72camera/3D-viewer-application/scene.json \
         --out configs/atsugi_converted.json
+
+    # または、basketball-court-with-72camera の手動プロット済みシーン(scene.jsonが既にある)を直接変換
+    python convert_scene.py --in ../../basketball-court-with-72camera/3D-viewer-application/scene.json \
+        --out configs/atsugi_original.json
 
     # 3) いつも通り scene.json を生成してビューアで開く
     python generate_scene.py --config configs/atsugi_converted.json --out scene.json
@@ -27,6 +34,10 @@ def convert(src):
     camera_height = src.get("camera_height", {})
     floor_ids = list(camera_height.keys()) or sorted({c["group"] for c in src["cameras"]})
     gym = src["gym"]
+    # basketball-court-with-72camera の scene.json は撮影対象エリアを "red_area" という名前で
+    # 持っている(target_height も持たず、狙い点は常にZ=0=床面)。どちらの形式でも読めるようにする。
+    target_area = src.get("target_area") or src["red_area"]
+    target_height = src.get("target_height", 0.0)
     # 変換元は体育館1棟ぶんの壁を全フロア共通で使っていたので、そのまま各フロアの
     # wiring_perimeter にも流用する(壁沿い配置なのでこれで問題ない)。
     wp = {"x": 0, "y": 0, "width": gym["width"], "depth": gym["depth"]}
@@ -43,8 +54,8 @@ def convert(src):
 
     return {
         "_comment": [
-            "generic-venue-with-72camera が生成した scene.json から convert_scene.py で変換したコンフィグ。",
-            "壁沿い自動配置(wall_intersection)で決まった(x,y)と、選定済みのfocal_mm/f_numberを"
+            "generic-venue-with-72camera または basketball-court-with-72camera が持つ scene.json から"
+            "convert_scene.py で変換したコンフィグ。壁沿い配置の(x,y)と、選定済みのfocal_mm/f_numberを"
             "そのままカメラとして使っている(このアプリ側では再計算しない)。",
             "wiring_perimeter は元シーンの gym 矩形をそのまま各フロアで共用している。壁沿い配置なので"
             "これで問題ないが、自由配置・ティア(バルコニー)が外壁よりさらに外側にある会場では"
@@ -52,8 +63,8 @@ def convert(src):
             "調整すること(でないとタップがカメラ列から離れる)。",
         ],
         "gym": gym,
-        "target_area": src["target_area"],
-        "target_height": src.get("target_height", 1.5),
+        "target_area": target_area,
+        "target_height": target_height,
         "floors": floors,
         "camera_model": src.get("camera_model"),
         "cameras": cameras,
