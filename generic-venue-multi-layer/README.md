@@ -117,10 +117,37 @@ python viewer.py --export out         # 全カメラの画像(Placement/FOVタ�
 計算されてしまう。`configs/blue_sakuya.json` では、1Fは体育館全体の矩形のままで問題ないが、
 2F/3Fはそれぞれの実カメラ範囲(+1mの余白)にフィットさせた専用の矩形を設定している。
 
+## `generic-venue-with-72camera` のシーンを読み込む (`convert_scene.py`)
+
+`generic-venue-with-72camera`(壁沿い自動配置)で作ったシーンを、このビューアでもそのまま
+開きたい場合は `convert_scene.py` で venueコンフィグ形式に変換できる。カメラの(x,y)・フロア・
+レンズ(focal_mm/f_number)は変換元の値をそのまま使う(再計算しない)ため、見え方は変わらない。
+
+```
+# 1) generic-venue-with-72camera 側で先にシーンを生成しておく
+cd ../../generic-venue-with-72camera/3D-viewer-application
+python generate_scene.py --config configs/atsugi.json --out scene.json
+
+# 2) それをこちら用のコンフィグに変換する
+cd ../../generic-venue-multi-layer/3D-viewer-application
+python convert_scene.py --in ../../generic-venue-with-72camera/3D-viewer-application/scene.json \
+    --out configs/atsugi_converted.json
+
+# 3) いつも通り scene.json を生成してビューアで開く
+python generate_scene.py --config configs/atsugi_converted.json --out scene.json
+python viewer.py
+```
+
+変換後の `wiring_perimeter` は元シーンの体育館矩形を全フロア共用でそのまま使う(壁沿い配置なので
+これで問題ない)。`configs/atsugi_converted.json` は厚木の configs/atsugi.json から変換したサンプル。
+
 ## ファイル
 
 - `generate_scene.py` — venueコンフィグから、各カメラのレンズ(焦点距離・F値)を自動選定して `scene.json` を生成
+- `convert_scene.py` — `generic-venue-with-72camera` が生成した `scene.json` をvenueコンフィグ形式に変換
 - `configs/blue_sakuya.json` — 桷志田体育館(ハンドボール、1F/2F/3F・自由配置)のコンフィグ例
+- `configs/atsugi_converted.json` — 厚木(`generic-venue-with-72camera/configs/atsugi.json`)から
+  `convert_scene.py` で変換したコンフィグ例
 - `scene.json` — 生成されたシーン定義データ(`generate_scene.py`の出力。手で編集しても可)
 - `world.py` — `scene.json` からワールド座標系の線分ジオメトリとカメラを構築(フロア数は可変)
 - `power.py` — フロアごとに独立した電源配線の自動計画(自由配置対応)
