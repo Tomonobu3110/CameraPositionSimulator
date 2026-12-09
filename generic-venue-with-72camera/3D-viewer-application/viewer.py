@@ -83,23 +83,38 @@ def render_view(world, cam_full, fnum, group):
     return img
 
 
-def render_power_info(tap, w, h):
-    """選択中タップの情報(カメラ別の配線長・合計)を表示するテキストパネル。"""
-    img = np.full((h, w, 3), 40, np.uint8)
+def render_power_info(tap, flat_taps, w):
+    """選択中タップの詳細(カメラ別の配線長・合計)と、全タップの一覧(選択中を強調)を表示するパネル。"""
+    sel_id = tap["id"] if tap else None
+    rows = []  # (text, color, highlight_bg)
     if tap is None:
-        cv2.putText(img, "(no power tap)", (16, 36), FONT, 0.7, GRAY_TXT, 1, cv2.LINE_AA)
-        return img
-    lines = [f"{tap['id']}   floor={tap['floor']}   cameras={len(tap['cameras'])}",
-             f"tap position: ({tap['xy'][0]:.2f}, {tap['xy'][1]:.2f}) m",
-             ""]
-    total = 0.0
-    for c in sorted(tap["cameras"], key=lambda c: c["id"]):
-        lines.append(f"  {c['id']:<8s} cable length = {c['length']:5.2f} m")
-        total += c["length"]
-    lines += ["", f"total cable length (this tap): {total:.2f} m"]
-    img[:16 + 28 * len(lines)] //= 3
-    for i, t in enumerate(lines):
-        cv2.putText(img, t, (16, 30 + 28 * i), FONT, 0.6, WHITE, 1, cv2.LINE_AA)
+        rows.append(("(no power tap)", GRAY_TXT, False))
+    else:
+        rows.append((f"{tap['id']}   floor={tap['floor']}   cameras={len(tap['cameras'])}", WHITE, False))
+        rows.append((f"tap position: ({tap['xy'][0]:.2f}, {tap['xy'][1]:.2f}) m", WHITE, False))
+        rows.append(("", WHITE, False))
+        total = 0.0
+        for c in sorted(tap["cameras"], key=lambda c: c["id"]):
+            rows.append((f"  {c['id']:<8s} cable length = {c['length']:5.2f} m", WHITE, False))
+            total += c["length"]
+        rows.append(("", WHITE, False))
+        rows.append((f"total cable length (this tap): {total:.2f} m", WHITE, False))
+
+    rows.append(("", WHITE, False))
+    rows.append((f"All power taps ({len(flat_taps)}):", GRAY_TXT, False))
+    for t in flat_taps:
+        is_sel = t["id"] == sel_id
+        text = f"  {t['id']:<12s} floor={t['floor']}   pos=({t['xy'][0]:6.2f}, {t['xy'][1]:6.2f}) m"
+        rows.append((text, YELLOW if is_sel else WHITE, is_sel))
+
+    line_h = 24
+    h = 30 + line_h * len(rows)
+    img = np.full((h, w, 3), 40, np.uint8)
+    for i, (text, color, hl) in enumerate(rows):
+        y = 26 + line_h * i
+        if hl:
+            cv2.rectangle(img, (4, y - 17), (w - 4, y + 7), (70, 70, 30), -1)
+        cv2.putText(img, text, (12, y), FONT, 0.55, color, 1, cv2.LINE_AA)
     return img
 
 
@@ -232,13 +247,14 @@ def compose_power(world, plan, power_plan, flat_taps, sel_idx):
              "pink square=2F tap  green square=1F tap   red X = farthest corner from target (no cable crosses it)",
              f"taps: 1F={len(power_plan['1F'])}  2F={len(power_plan['2F'])}  "
              f"(group size <= 4 cameras/tap, 1F/2F wired separately)"]
-    h = pl.shape[0] + 40 + 24 * len(help_)
-    info = render_power_info(tap, VIEW_W, h)
+    info = render_power_info(tap, flat_taps, VIEW_W)
+    top_h = max(pl.shape[0], info.shape[0])            # 平面図とタップ一覧、高い方に合わせる
+    h = top_h + 40 + 24 * len(help_)                    # ヘルプは全幅で両パネルの下に表示(重なり防止)
     body = np.zeros((h, PLAN_W + VIEW_W, 3), np.uint8)
     body[:pl.shape[0], :PLAN_W] = pl
-    body[:, PLAN_W:] = info
+    body[:info.shape[0], PLAN_W:] = info
     for i, t in enumerate(help_):
-        cv2.putText(body, t, (12, pl.shape[0] + 28 + 24 * i), FONT, 0.55, GRAY_TXT, 1, cv2.LINE_AA)
+        cv2.putText(body, t, (12, top_h + 28 + 24 * i), FONT, 0.55, GRAY_TXT, 1, cv2.LINE_AA)
     return np.vstack([draw_tabs(body.shape[1], 1), body])
 
 
