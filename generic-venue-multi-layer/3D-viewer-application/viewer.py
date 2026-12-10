@@ -15,6 +15,7 @@ generic-venue-with-72camera/viewer.py との違い:
   Power Wiring : 平面図クリック=電源タップ選択 / n,→=次 / p,←=前
 """
 import argparse
+import json
 import os
 
 import cv2
@@ -31,6 +32,18 @@ YELLOW = (0, 230, 255)
 WHITE, GRAY_TXT = (235, 235, 235), (170, 170, 170)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 TABS = ["1: Placement / FOV", "2: Power Wiring"]
+DEFAULT_MAX_CABLE_LEN = 5.0  # configs/constraints.json が無い/値が無い場合の既定値 [m]
+
+
+def load_constraints(here):
+    """configs/constraints.json があれば読み込み、{"max_cable_len": ...} を返す。
+    ファイルが無い/キーが無い場合は DEFAULT_MAX_CABLE_LEN を使う。"""
+    path = os.path.join(here, "configs", "constraints.json")
+    constraints = {"max_cable_len": DEFAULT_MAX_CABLE_LEN}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            constraints.update(json.load(f))
+    return constraints
 
 
 def dim(color, factor=0.42):
@@ -281,9 +294,11 @@ def main():
         return
 
     target_xy = (world.target[0], world.target[1])
+    constraints = load_constraints(here)
 
     def recompute_power():
-        pp = compute_power_plan(world.floors, target_xy, world.cam_defs)
+        pp = compute_power_plan(world.floors, target_xy, world.cam_defs,
+                                 max_cable_len=constraints["max_cable_len"])
         flat = [tap for fid in world.floor_order for tap in pp[fid]["taps"]]
         return pp, flat
 
