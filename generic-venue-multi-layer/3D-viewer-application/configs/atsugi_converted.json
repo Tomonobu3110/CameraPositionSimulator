@@ -1,0 +1,628 @@
+{
+  "_comment": [
+    "generic-venue-with-72camera が生成した scene.json から convert_scene.py で変換したコンフィグ。",
+    "壁沿い自動配置(wall_intersection)で決まった(x,y)と、選定済みのfocal_mm/f_numberをそのままカメラとして使っている(このアプリ側では再計算しない)。",
+    "wiring_perimeter は元シーンの gym 矩形をそのまま各フロアで共用している。壁沿い配置なのでこれで問題ないが、自由配置・ティア(バルコニー)が外壁よりさらに外側にある会場ではconfigs/blue_sakuya.json のように、フロアごとに実カメラ範囲へフィットさせた矩形に調整すること(でないとタップがカメラ列から離れる)。"
+  ],
+  "gym": {
+    "width": 45.5,
+    "depth": 33.5
+  },
+  "target_area": {
+    "x": 4.7,
+    "y": 19.418,
+    "width": 15.0,
+    "depth": 10.382
+  },
+  "target_height": 1.5,
+  "floors": [
+    {
+      "id": "1F",
+      "height": 1.0,
+      "wiring_perimeter": {
+        "x": 0,
+        "y": 0,
+        "width": 45.5,
+        "depth": 33.5
+      }
+    },
+    {
+      "id": "2F",
+      "height": 5.0,
+      "wiring_perimeter": {
+        "x": 0,
+        "y": 0,
+        "width": 45.5,
+        "depth": 33.5
+      }
+    }
+  ],
+  "camera_model": {
+    "body": "Sony ILCE-9M3 (α9 III) 4K動画 3840x2160 (クロップなし, センサー全幅)",
+    "lens": "SELP1635G/SEL70200GM2/SEL100400GM2 相当(16-400mm, ビューア上で変更可)",
+    "focal_length_mm": 16,
+    "f_number": 4.0,
+    "sensor_width_mm": 35.6,
+    "image_width": 3840,
+    "image_height": 2160,
+    "coc_mm": 0.03
+  },
+  "cameras": [
+    {
+      "id": "CAM01",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 24.609,
+      "focal_mm": 80,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM02",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 27.522,
+      "focal_mm": 70,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM03",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 30.481,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM04",
+      "floor": "2F",
+      "x": 45.382,
+      "y": 33.5,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM05",
+      "floor": "1F",
+      "x": 36.628,
+      "y": 33.5,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM06",
+      "floor": "2F",
+      "x": 31.267,
+      "y": 33.5,
+      "focal_mm": 34,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM07",
+      "floor": "1F",
+      "x": 27.6,
+      "y": 33.5,
+      "focal_mm": 26,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM08",
+      "floor": "2F",
+      "x": 24.898,
+      "y": 33.5,
+      "focal_mm": 19,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM09",
+      "floor": "1F",
+      "x": 22.796,
+      "y": 33.5,
+      "focal_mm": 20,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM10",
+      "floor": "2F",
+      "x": 21.091,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM11",
+      "floor": "1F",
+      "x": 19.66,
+      "y": 33.5,
+      "focal_mm": 18,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM12",
+      "floor": "2F",
+      "x": 18.426,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM13",
+      "floor": "1F",
+      "x": 17.333,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM14",
+      "floor": "2F",
+      "x": 16.346,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM15",
+      "floor": "1F",
+      "x": 15.436,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM16",
+      "floor": "2F",
+      "x": 14.582,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM17",
+      "floor": "1F",
+      "x": 13.768,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM18",
+      "floor": "2F",
+      "x": 12.978,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM19",
+      "floor": "1F",
+      "x": 12.2,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM20",
+      "floor": "2F",
+      "x": 11.422,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM21",
+      "floor": "1F",
+      "x": 10.632,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM22",
+      "floor": "2F",
+      "x": 9.818,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM23",
+      "floor": "1F",
+      "x": 8.964,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM24",
+      "floor": "2F",
+      "x": 8.054,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM25",
+      "floor": "1F",
+      "x": 7.067,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM26",
+      "floor": "2F",
+      "x": 5.974,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM27",
+      "floor": "1F",
+      "x": 4.74,
+      "y": 33.5,
+      "focal_mm": 18,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM28",
+      "floor": "2F",
+      "x": 3.309,
+      "y": 33.5,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM29",
+      "floor": "1F",
+      "x": 1.604,
+      "y": 33.5,
+      "focal_mm": 20,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM30",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 33.152,
+      "focal_mm": 17,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM31",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 31.653,
+      "focal_mm": 19,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM32",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 30.298,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM33",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 29.049,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM34",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 27.878,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM35",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 26.76,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM36",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 25.676,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM37",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 24.609,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM38",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 23.542,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM39",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 22.458,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM40",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 21.34,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM41",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 20.169,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM42",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 18.92,
+      "focal_mm": 16,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM43",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 17.565,
+      "focal_mm": 19,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM44",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 16.066,
+      "focal_mm": 17,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM45",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 14.372,
+      "focal_mm": 24,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM46",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 12.409,
+      "focal_mm": 25,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM47",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 10.07,
+      "focal_mm": 31,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM48",
+      "floor": "2F",
+      "x": 0.0,
+      "y": 7.186,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM49",
+      "floor": "1F",
+      "x": 0.0,
+      "y": 3.478,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM50",
+      "floor": "2F",
+      "x": 0.725,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM51",
+      "floor": "1F",
+      "x": 3.243,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM52",
+      "floor": "2F",
+      "x": 5.606,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM53",
+      "floor": "1F",
+      "x": 7.861,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM54",
+      "floor": "2F",
+      "x": 10.047,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM55",
+      "floor": "1F",
+      "x": 12.2,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM56",
+      "floor": "2F",
+      "x": 14.353,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM57",
+      "floor": "1F",
+      "x": 16.539,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM58",
+      "floor": "2F",
+      "x": 18.794,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM59",
+      "floor": "1F",
+      "x": 21.157,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM60",
+      "floor": "2F",
+      "x": 23.675,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM61",
+      "floor": "1F",
+      "x": 26.408,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM62",
+      "floor": "2F",
+      "x": 29.431,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM63",
+      "floor": "1F",
+      "x": 32.849,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM64",
+      "floor": "2F",
+      "x": 36.809,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM65",
+      "floor": "1F",
+      "x": 41.528,
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM66",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 1.292,
+      "focal_mm": 70,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM67",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 5.383,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM68",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 9.081,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM69",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 12.489,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM70",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 15.686,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM71",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 18.737,
+      "focal_mm": 35,
+      "f_number": 4.0
+    },
+    {
+      "id": "CAM72",
+      "floor": "2F",
+      "x": 45.5,
+      "y": 21.696,
+      "focal_mm": 70,
+      "f_number": 4.0
+    }
+  ]
+}
