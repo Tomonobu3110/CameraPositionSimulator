@@ -3,6 +3,9 @@
 タブ1「Placement / FOV」: 平面図でカメラを選ぶと、そのカメラから見た撮影対象エリア(赤)を描画する。
 タブ2「Power Wiring」: フロアごとに独立した電源タップとケーブルルートを平面図上に表示する。
                        選択中のタップのケーブルだけ濃い色+配線長表示、他は目立たない色+長さ非表示。
+タブ3「LAN Wiring」: フロアごとに独立したHUB(在庫から自動割当)とカメラ配線を平面図上に表示する
+                     (操作感はタブ2と同様)。constraints.json の制約(配線長上限・HUB在庫)を
+                     満たせない場合は右側にエラー内容を表示する。
 
 generic-venue-with-72camera/viewer.py との違い:
   - カメラの配置(x,y,フロア)はコンフィグで固定(自動生成・壁沿い前提ではないため、ビューア側で
@@ -10,9 +13,10 @@ generic-venue-with-72camera/viewer.py との違い:
   - フロア数は2つ固定ではなく任意(1F/2F/3F...)。平面図の色分けはフロアの登場順に自動割当する。
 
 操作:
-  共通        : 上部のタブをクリック、または 1/2キーでタブ切替 / c=画像保存 / q,Esc=終了
+  共通        : 上部のタブをクリック、または 1/2/3キーでタブ切替 / c=画像保存 / q,Esc=終了
   Placement/FOV: 平面図クリック=カメラ選択 / n,→=次 / p,←=前 / z,x=焦点距離 -/+ / a,s=F値 -/+
   Power Wiring : 平面図クリック=電源タップ選択 / n,→=次 / p,←=前
+  LAN Wiring   : 平面図クリック=HUB選択 / n,→=次 / p,←=前
 """
 import argparse
 import json
@@ -22,6 +26,7 @@ import cv2
 import numpy as np
 
 from camera import FNUMBERS, FOCALS, depth_of_field, intrinsics
+from lan import LanPlanError, compute_lan_plan
 from power import compute_power_plan
 from world import RED, World, floor_color
 
@@ -31,15 +36,17 @@ TAB_H = 36           # タブバーの高さ [px]
 YELLOW = (0, 230, 255)
 WHITE, GRAY_TXT = (235, 235, 235), (170, 170, 170)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
-TABS = ["1: Placement / FOV", "2: Power Wiring"]
-DEFAULT_MAX_CABLE_LEN = 5.0  # configs/constraints.json が無い/値が無い場合の既定値 [m]
+TABS = ["1: Placement / FOV", "2: Power Wiring", "3: LAN Wiring"]
+DEFAULT_MAX_POWER_CABLE_LEN = 5.0   # configs/constraints.json が無い/値が無い場合の既定値 [m]
+DEFAULT_MAX_LAN_CABLE_LEN = 30.0
 
 
 def load_constraints(here):
-    """configs/constraints.json があれば読み込み、{"max_cable_len": ...} を返す。
-    ファイルが無い/キーが無い場合は DEFAULT_MAX_CABLE_LEN を使う。"""
+    """configs/constraints.json があれば読み込み、{"power": {"max_cable_len":},
+    "lan": {"max_cable_len":, "hub_inventory":}} を返す。ファイルが無い/キーが無い場合は既定値を使う。"""
     path = os.path.join(here, "configs", "constraints.json")
-    constraints = {"max_cable_len": DEFAULT_MAX_CABLE_LEN}
+    constraints = {"power": {"max_cable_len": DEFAULT_MAX_POWER_CABLE_LEN},
+                   "lan": {"max_cable_len": DEFAULT_MAX_LAN_CABLE_LEN, "hub_inventory": []}}
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             constraints.update(json.load(f))
@@ -121,7 +128,10 @@ def render_power_info(tap, flat_taps, w):
         is_sel = t["id"] == sel_id
         text = f"  {t['id']:<14s} floor={t['floor']:<4s} pos=({t['xy'][0]:6.2f}, {t['xy'][1]:6.2f}) m"
         rows.append((text, YELLOW if is_sel else WHITE, is_sel))
+    return render_rows(rows, w)
 
+
+def render_rows(rows, w):
     line_h = 24
     h = 30 + line_h * len(rows)
     img = np.full((h, w, 3), 40, np.uint8)
@@ -131,6 +141,47 @@ def render_power_info(tap, flat_taps, w):
             cv2.rectangle(img, (4, y - 17), (w - 4, y + 7), (70, 70, 30), -1)
         cv2.putText(img, text, (12, y), FONT, 0.55, color, 1, cv2.LINE_AA)
     return img
+
+
+def render_lan_info(hub, flat_hubs, lan_plan, lan_error, w):
+    """選択中HUBの詳細(カメラ別/バックボーンの配線長)と、全HUBの一覧を表示するパネル。
+    lan_error が設定されていれば(在庫不足・配線長超過など)、そのエラー内容を表示する。"""
+    sel_id = hub["id"] if hub else None
+    rows = []
+    if lan_error:
+        rows.append(("LAN plan error:", RED, False))
+        msg = str(lan_error)
+        for i in range(0, len(msg), 70):
+            rows.append((f"  {msg[i:i + 70]}", RED, False))
+        rows.append(("", WHITE, False))
+        rows.append(("(constraints.json の lan.max_cable_len / lan.hub_inventory を調整してください)",
+                      GRAY_TXT, False))
+        return render_rows(rows, w)
+
+    if hub is None:
+        rows.append(("(no hub)", GRAY_TXT, False))
+    else:
+        rows.append((f"{hub['id']}   floor={hub['floor']}   type={hub['name']}({hub['ports']}p)   "
+                      f"cameras={len(hub['cameras'])}", WHITE, False))
+        rows.append((f"hub position: ({hub['xy'][0]:.2f}, {hub['xy'][1]:.2f}) m", WHITE, False))
+        rows.append(("", WHITE, False))
+        total = 0.0
+        for c in sorted(hub["cameras"], key=lambda c: c["id"]):
+            rows.append((f"  {c['id']:<10s} cable length = {c['length']:5.2f} m  (drop {c['drop']:.2f} m)",
+                         WHITE, False))
+            total += c["length"]
+        if hub["cameras"]:
+            rows.append(("", WHITE, False))
+            rows.append((f"total cable length (this hub): {total:.2f} m", WHITE, False))
+
+    rows.append(("", WHITE, False))
+    rows.append((f"All hubs ({len(flat_hubs)}):", GRAY_TXT, False))
+    for h in flat_hubs:
+        is_sel = h["id"] == sel_id
+        text = (f"  {h['id']:<20s} floor={h['floor']:<4s} type={h['name']:<9s} "
+                f"pos=({h['xy'][0]:6.2f}, {h['xy'][1]:6.2f}) m")
+        rows.append((text, YELLOW if is_sel else WHITE, is_sel))
+    return render_rows(rows, w)
 
 
 class Plan:
@@ -205,6 +256,44 @@ class Plan:
                     cv2.drawMarker(img, tp, YELLOW, cv2.MARKER_SQUARE, 16, 2)
         return img
 
+    def render_lan(self, lan_plan, flat_hubs, sel_idx):
+        img = self._background()
+        for cid, cd in self.world.cam_defs.items():    # カメラは淡い点として背景に表示
+            bright = self.world.floor_color_of(cid)
+            p = tuple(map(int, self.px((cd["x"], cd["y"]))))
+            cv2.circle(img, p, 4, dim(bright, 0.55), -1, cv2.LINE_AA)
+            cv2.circle(img, p, 4, bright, 1, cv2.LINE_AA)
+        if lan_plan is None:
+            return img
+
+        for floor_id in self.world.floor_order:
+            fc = tuple(map(int, self.px(lan_plan[floor_id]["far_corner_xy"])))
+            cv2.drawMarker(img, fc, RED, cv2.MARKER_TILTED_CROSS, 12, 1)
+
+        sel_id = flat_hubs[sel_idx]["id"] if flat_hubs and 0 <= sel_idx < len(flat_hubs) else None
+
+        for floor_id in self.world.floor_order:
+            bright = floor_color(self.world.floor_order.index(floor_id))
+            for hub in lan_plan[floor_id]["hubs"]:
+                is_sel = hub["id"] == sel_id
+                color, thick = (bright, 3) if is_sel else (dim(bright), 1)
+                for route in hub["cameras"]:
+                    pts = [tuple(map(int, self.px(p))) for p in route["path"]]
+                    for a, b in zip(pts[:-1], pts[1:]):
+                        cv2.line(img, a, b, color, thick, cv2.LINE_AA)
+                    if is_sel:
+                        mid = pts[len(pts) // 2]
+                        cv2.putText(img, f"{route['length']:.1f}m", (mid[0] + 4, mid[1] - 4),
+                                    FONT, 0.4, WHITE, 1, cv2.LINE_AA)
+                        cam_p = pts[0]  # path は常に camera -> hub の向き
+                        cv2.circle(img, cam_p, 7, bright, -1, cv2.LINE_AA)
+                        cv2.circle(img, cam_p, 10, YELLOW, 2, cv2.LINE_AA)
+                hp = tuple(map(int, self.px(hub["xy"])))
+                cv2.drawMarker(img, hp, bright, cv2.MARKER_SQUARE, 10 if is_sel else 8, 2)
+                if is_sel:
+                    cv2.drawMarker(img, hp, YELLOW, cv2.MARKER_SQUARE, 16, 2)
+        return img
+
     def nearest(self, x, y, ids):
         d = [np.hypot(*(self.px((self.world.cam_defs[cid]["x"], self.world.cam_defs[cid]["y"])) - (x, y)))
              for cid in ids]
@@ -216,16 +305,35 @@ class Plan:
         d = [np.hypot(*(self.px(t["xy"]) - (x, y))) for t in flat_taps]
         return int(np.argmin(d))
 
+    def nearest_hub(self, x, y, flat_hubs):
+        if not flat_hubs:
+            return 0
+        d = [np.hypot(*(self.px(h["xy"]) - (x, y))) for h in flat_hubs]
+        return int(np.argmin(d))
+
+
+def tab_bounds(width):
+    """タブバーをTABS数で等分した各タブの(x0,x1)を返す。"""
+    seg = width / len(TABS)
+    return [(int(round(i * seg)), int(round((i + 1) * seg))) for i in range(len(TABS))]
+
+
+def tab_at(x, width):
+    """タブバー上のクリックx座標が属するタブ番号を返す。"""
+    seg = width / len(TABS)
+    return min(int(x // seg), len(TABS) - 1)
+
 
 def draw_tabs(width, active):
     img = np.full((TAB_H, width, 3), 50, np.uint8)
-    half = width // 2
-    for i, (label, x0, x1) in enumerate([(TABS[0], 0, half), (TABS[1], half, width)]):
+    bounds = tab_bounds(width)
+    for i, (label, (x0, x1)) in enumerate(zip(TABS, bounds)):
         if i == active:
             cv2.rectangle(img, (x0, 0), (x1 - 1, TAB_H - 1), (90, 90, 90), -1)
         cv2.putText(img, label, (x0 + 16, TAB_H - 11), FONT, 0.6,
                     WHITE if i == active else GRAY_TXT, 1, cv2.LINE_AA)
-    cv2.line(img, (half, 0), (half, TAB_H), (20, 20, 20), 1)
+        if i > 0:
+            cv2.line(img, (x0, 0), (x0, TAB_H), (20, 20, 20), 1)
     return img
 
 
@@ -267,6 +375,29 @@ def compose_power(world, plan, power_plan, flat_taps, sel_idx):
     return np.vstack([draw_tabs(body.shape[1], 1), body])
 
 
+def compose_lan(world, plan, lan_plan, lan_error, flat_hubs, sel_idx):
+    pl = plan.render_lan(lan_plan, flat_hubs, sel_idx)
+    hub = flat_hubs[sel_idx] if flat_hubs and 0 <= sel_idx < len(flat_hubs) else None
+    if lan_plan is not None:
+        n_by_floor = "  ".join(f"{fid}={len(lan_plan[fid]['hubs'])}" for fid in world.floor_order)
+        summary = f"hubs per floor: {n_by_floor}"
+    else:
+        summary = "LAN plan could not be computed (see panel on the right)"
+    help_ = ["click: select hub   n / ->: next   p / <-: prev   c: save image   q / Esc: quit",
+             "bright/thick cable = selected hub   dim/thin cable = other hubs (length hidden)",
+             "red X = farthest corner from target on that floor's wiring loop (no cable crosses it)",
+             summary]
+    info = render_lan_info(hub, flat_hubs, lan_plan, lan_error, VIEW_W)
+    top_h = max(pl.shape[0], info.shape[0])
+    h = top_h + 40 + 24 * len(help_)
+    body = np.zeros((h, PLAN_W + VIEW_W, 3), np.uint8)
+    body[:pl.shape[0], :PLAN_W] = pl
+    body[:info.shape[0], PLAN_W:] = info
+    for i, t in enumerate(help_):
+        cv2.putText(body, t, (12, top_h + 28 + 24 * i), FONT, 0.55, GRAY_TXT, 1, cv2.LINE_AA)
+    return np.vstack([draw_tabs(body.shape[1], 2), body])
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
@@ -298,27 +429,40 @@ def main():
 
     def recompute_power():
         pp = compute_power_plan(world.floors, target_xy, world.cam_defs,
-                                 max_cable_len=constraints["max_cable_len"])
+                                 max_cable_len=constraints["power"]["max_cable_len"])
         flat = [tap for fid in world.floor_order for tap in pp[fid]["taps"]]
         return pp, flat
 
+    def recompute_lan():
+        try:
+            lp = compute_lan_plan(world.floors, target_xy, world.cam_defs,
+                                   constraints["lan"]["hub_inventory"],
+                                   max_cable_len=constraints["lan"]["max_cable_len"])
+        except LanPlanError as e:
+            return None, [], str(e)
+        flat = [h for fid in world.floor_order for h in lp[fid]["hubs"]]
+        return lp, flat, None
+
     win = "multi-layer venue viewer"
-    state = {"sel": sel, "tab": 0, "power_sel": 0}
+    state = {"sel": sel, "tab": 0, "power_sel": 0, "lan_sel": 0}
     power_plan, flat_taps = recompute_power()
+    lan_plan, flat_hubs, lan_error = recompute_lan()
 
     def on_mouse(ev, x, y, *_):
         if ev != cv2.EVENT_LBUTTONDOWN:
             return
         if y < TAB_H:
-            state["tab"] = 0 if x < (PLAN_W + VIEW_W) // 2 else 1
+            state["tab"] = tab_at(x, PLAN_W + VIEW_W)
             return
         yy = y - TAB_H
         if x >= PLAN_W:
             return
         if state["tab"] == 0:
             state["sel"] = plan.nearest(x, yy, ids)
-        else:
+        elif state["tab"] == 1:
             state["power_sel"] = plan.nearest_tap(x, yy, flat_taps)
+        else:
+            state["lan_sel"] = plan.nearest_hub(x, yy, flat_hubs)
 
     cv2.namedWindow(win, cv2.WINDOW_AUTOSIZE)
     cv2.setMouseCallback(win, on_mouse)
@@ -326,13 +470,15 @@ def main():
     while True:
         cid = ids[state["sel"]]
         cur = lens[cid]
-        key_state = (state["tab"], cid, *cur, state["power_sel"])
+        key_state = (state["tab"], cid, *cur, state["power_sel"], state["lan_sel"])
         if shown != key_state:
             shown = key_state
             if state["tab"] == 0:
                 img = compose_placement(world, plan, ids, state["sel"], *params(cid))
-            else:
+            elif state["tab"] == 1:
                 img = compose_power(world, plan, power_plan, flat_taps, state["power_sel"])
+            else:
+                img = compose_lan(world, plan, lan_plan, lan_error, flat_hubs, state["lan_sel"])
             cv2.imshow(win, img)
         k = cv2.waitKeyEx(30)
         if k in (ord("q"), 27) or cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
@@ -341,16 +487,22 @@ def main():
             state["tab"] = 0
         elif k == ord("2"):
             state["tab"] = 1
+        elif k == ord("3"):
+            state["tab"] = 2
         elif k in (ord("n"), 2555904, 65363):            # n / → (Windows, Linux)
             if state["tab"] == 0:
                 state["sel"] = (state["sel"] + 1) % len(ids)
-            elif flat_taps:
+            elif state["tab"] == 1 and flat_taps:
                 state["power_sel"] = (state["power_sel"] + 1) % len(flat_taps)
+            elif state["tab"] == 2 and flat_hubs:
+                state["lan_sel"] = (state["lan_sel"] + 1) % len(flat_hubs)
         elif k in (ord("p"), 2424832, 65361):          # p / ←
             if state["tab"] == 0:
                 state["sel"] = (state["sel"] - 1) % len(ids)
-            elif flat_taps:
+            elif state["tab"] == 1 and flat_taps:
                 state["power_sel"] = (state["power_sel"] - 1) % len(flat_taps)
+            elif state["tab"] == 2 and flat_hubs:
+                state["lan_sel"] = (state["lan_sel"] - 1) % len(flat_hubs)
         elif state["tab"] == 0 and k == ord("z"):
             cur[0] = max(cur[0] - 1, 0)
         elif state["tab"] == 0 and k == ord("x"):
