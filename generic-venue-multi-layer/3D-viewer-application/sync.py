@@ -25,6 +25,10 @@ power.py/lan.py との違い(詳細は SYNC_WIRING_DESIGN.md 参照):
      ①長さ不足が無い、②共有在庫内に収まる、③総台数が少ない、④無駄に大きいモデルを使わない、
      の優先順で最良の候補を選ぶ(choose_stage_sequence)。1段で容量的に足りる場合でも、
      最終段を複数台に分けた方が実距離の最大値が縮むならそちらを優先する(1段構成に妥協しない)。
+  1b. 段数(=combo)を決めた後、さらに最終段の台数だけを容量の限界まで増やせないか試す
+     (refine_final_stage_count)。同じモデル・同じ段数のまま、最終段のcapを実効分配数より
+     小さくして台数を増やし、各台の担当範囲を狭めることで実距離の最大値を縮められないか、
+     1と同じ閾値つき貪欲法で検討する(例: 2F_RAILのES246×2台→3台)。
   2. 周長のカット点は power.py の far_corner(撮影対象から遠い角を避ける)ではなく、
      best_cut_s(実際のカメラの並びで一番大きい隙間)を使う(詳細はdocstring参照)。
   3. 各区間の実距離の最大値以上の最小の規格長を選ぶ(§④)。
@@ -223,8 +227,55 @@ def choose_stage_sequence(cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id,
     if accepted is None:
         raise ValueError(f"{floor_id}: {n}台を収容できる分配器モデル列が max_depth={max_depth} 以内に"
                           "見つかりません(モデルカタログを見直してください)。")
-    _sort_key, combo, stage_devices, within_inventory, _max_required = accepted
+    _sort_key, combo, stage_devices, _within_inventory, max_required = accepted
+
+    stage_devices, _max_required = refine_final_stage_count(
+        combo, stage_devices, cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id, max_required)
+
+    total = Counter()
+    for m, devices in zip(combo, stage_devices):
+        total[m["name"]] += len(devices)
+    within_inventory = all(total[name] <= splitter_remaining.get(name, 0) for name in total)
     return combo, stage_devices, within_inventory
+
+
+def refine_final_stage_count(combo, stage_devices, cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id,
+                              max_required):
+    """choose_stage_sequenceが段数(深さ)を決めた後、段数・モデル列(combo)は固定したまま、
+    最終段(カメラ側)の台数だけをさらに増やせないか試す。
+
+    choose_stage_sequenceの深さ探索は、各段のcapに常にモデルの実効分配数(effective_fanout)を
+    使うため、容量に余裕があっても台数は増やさない(例: 2F_RAILのES246×2台はceil(38/23)=2台と
+    いう「容量が満たせる最小台数」であり、「ES246をもう1台足して3台にし、各台の担当範囲を
+    狭めて実距離を縮める」という選択肢は、段数を変える探索には含まれていない)。
+
+    ここでは build_stage_devices の final_cap_override を使い、最終段のcapを実効分配数より
+    小さくして台数だけを増やしながら(cap_overrideをnatural_cap-1から1まで1ずつ減らす)、
+    STAGE_DEPTH_IMPROVEMENT_THRESHOLD_M と同じ閾値つき貪欲法で改善を試す。capを減らしても
+    実際の台数(チャンク数)が変わらないケースはスキップし、変わった時点で初めて候補として
+    評価する。上位段(combo[:-1])のcapは変えないため、最終段の台数を増やしすぎると上位段が
+    収容しきれなくなることがある(build_stage_devicesの戻り値topが1台にならない)。その場合は
+    そこで打ち切る(段数自体を増やす判断はchoose_stage_sequence側の役割であり、ここでは行わない)。
+
+    戻り値: (stage_devices, max_required)。改善できなければ引数をそのまま返す。
+    """
+    natural_cap = effective_fanout(combo[-1]["ports"])
+    best_devices, best_required = stage_devices, max_required
+    prev_count = len(stage_devices[-1])
+    for cap_override in range(natural_cap - 1, 0, -1):
+        candidate_devices, top = build_stage_devices(
+            combo, cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id, final_cap_override=cap_override)
+        if len(candidate_devices[-1]) == prev_count:
+            continue  # 台数が変わらない(=結果が変わらない)ので評価不要
+        if len(top) != 1:
+            break  # 上位段が収容しきれなくなった
+        candidate_required = max(e["required_max_m"] for e in edges_for(candidate_devices))
+        if best_required - candidate_required >= STAGE_DEPTH_IMPROVEMENT_THRESHOLD_M:
+            best_devices, best_required = candidate_devices, candidate_required
+            prev_count = len(candidate_devices[-1])
+        else:
+            break  # 改善が閾値未満になったので、これ以上台数を増やさない
+    return best_devices, best_required
 
 
 def choose_cable(required_m, cable_inventory):
