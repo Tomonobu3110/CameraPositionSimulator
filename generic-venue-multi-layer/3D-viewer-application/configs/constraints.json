@@ -1,3 +1,13 @@
 {
-  "max_cable_len": 5.0
+  "power": {
+    "max_cable_len": 5.0
+  },
+  "lan": {
+    "max_cable_len": 30.0,
+    "hub_inventory": [
+      {"name": "1G_24", "ports": 24, "count": 5},
+      {"name": "1G_5", "ports": 5, "count": 2},
+      {"name": "TEG-3102", "ports": 8, "count": 5}
+    ]
+  }
 }
