@@ -90,16 +90,17 @@ def far_corner(w, d, target_xy):
 
 def wall_path(s_a, s_b, corner_s, w, d):
     """禁止角(corner_s)を起点とした補正後座標 s_a, s_b(いずれも[0, P)、s_a<=s_b)の間を、
-    矩形の境界に沿ってたどった折れ線(経由する角を含む)を返す。"""
+    矩形の境界に沿ってたどった折れ線(経由する角を含む)を返す。
+
+    経由する角が2つ以上ある場合、raw_a からの相対距離(rel)でソートしてから並べる必要がある
+    (corner_breakpointsの配列順はそのままでは「経路上で先に通る順」になっていないため、
+    ソートしないと角を飛び越えて壁の外に出たような折れ線になってしまう)。"""
     p = 2 * (w + d)
     raw_a = (corner_s + s_a) % p
     forward_len = s_b - s_a
-    pts_s = [raw_a]
-    for bp in corner_breakpoints(w, d):
-        rel = (bp - raw_a) % p
-        if 0 < rel < forward_len:
-            pts_s.append(raw_a + rel)
-    pts_s.append(raw_a + forward_len)
+    rels = sorted(rel for bp in corner_breakpoints(w, d)
+                  if 0 < (rel := (bp - raw_a) % p) < forward_len)
+    pts_s = [raw_a] + [raw_a + rel for rel in rels] + [raw_a + forward_len]
     return [seg_point(s, w, d) for s in pts_s]
 
 

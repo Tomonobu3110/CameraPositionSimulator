@@ -56,438 +56,592 @@
       }
     }
   ],
+  "camera_model": {
+    "body": "Sony ILCE-9M3 (α9 III) 4K動画 3840x2160 (クロップなし, センサー全幅)",
+    "lens": "SELP1635G/SEL70200GM2/SEL100400GM2 相当(16-400mm, ビューア上で変更可)",
+    "focal_length_mm": 16,
+    "f_number": 4.0,
+    "sensor_width_mm": 35.6,
+    "image_width": 3840,
+    "image_height": 2160,
+    "coc_mm": 0.03
+  },
   "cameras": [
     {
       "id": "CAM_1F_01",
       "floor": "1F",
       "x": 41.91,
-      "y": 12.88
+      "y": 12.88,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_02",
       "floor": "1F",
       "x": 41.91,
-      "y": 24.14
+      "y": 24.14,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_03",
       "floor": "1F",
       "x": 23.75,
-      "y": 24.86
+      "y": 24.86,
+      "focal_mm": 29,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_04",
       "floor": "1F",
       "x": 15.96,
-      "y": 24.86
+      "y": 24.86,
+      "focal_mm": 17,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_05",
       "floor": "1F",
       "x": 11.15,
-      "y": 24.86
+      "y": 24.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_06",
       "floor": "1F",
       "x": 7.26,
-      "y": 24.86
+      "y": 24.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_07",
       "floor": "1F",
       "x": 3.36,
-      "y": 24.86
+      "y": 24.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_08",
       "floor": "1F",
       "x": 1.0,
-      "y": 21.49
+      "y": 21.49,
+      "focal_mm": 16,
+      "f_number": 16.0
     },
     {
       "id": "CAM_1F_09",
       "floor": "1F",
       "x": 1.0,
-      "y": 17.42
+      "y": 17.42,
+      "focal_mm": 16,
+      "f_number": 16.0
     },
     {
       "id": "CAM_1F_10",
       "floor": "1F",
       "x": 1.0,
-      "y": 14.91
+      "y": 14.91,
+      "focal_mm": 16,
+      "f_number": 16.0
     },
     {
       "id": "CAM_1F_11",
       "floor": "1F",
       "x": 1.0,
-      "y": 12.88
+      "y": 12.88,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_12",
       "floor": "1F",
       "x": 1.0,
-      "y": 10.84
+      "y": 10.84,
+      "focal_mm": 16,
+      "f_number": 16.0
     },
     {
       "id": "CAM_1F_13",
       "floor": "1F",
       "x": 1.0,
-      "y": 8.33
+      "y": 8.33,
+      "focal_mm": 16,
+      "f_number": 16.0
     },
     {
       "id": "CAM_1F_14",
       "floor": "1F",
       "x": 1.0,
-      "y": 4.26
+      "y": 4.26,
+      "focal_mm": 16,
+      "f_number": 14.0
     },
     {
       "id": "CAM_1F_15",
       "floor": "1F",
       "x": 3.4,
-      "y": 1.0
+      "y": 1.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_16",
       "floor": "1F",
       "x": 7.26,
-      "y": 1.0
+      "y": 1.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_17",
       "floor": "1F",
       "x": 11.12,
-      "y": 1.0
+      "y": 1.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_18",
       "floor": "1F",
       "x": 15.89,
-      "y": 1.0
+      "y": 1.0,
+      "focal_mm": 17,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_19",
       "floor": "1F",
       "x": 23.61,
-      "y": 1.0
+      "y": 1.0,
+      "focal_mm": 28,
+      "f_number": 4.0
     },
     {
       "id": "CAM_1F_20",
       "floor": "1F",
       "x": 41.91,
-      "y": 1.62
+      "y": 1.62,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_01",
       "floor": "2F_RAIL",
       "x": 42.91,
-      "y": 14.76
+      "y": 14.76,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_02",
       "floor": "2F_RAIL",
       "x": 42.91,
-      "y": 18.81
+      "y": 18.81,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_03",
       "floor": "2F_RAIL",
       "x": 42.91,
-      "y": 23.01
+      "y": 23.01,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_04",
       "floor": "2F_RAIL",
       "x": 38.95,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_05",
       "floor": "2F_RAIL",
       "x": 30.98,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_06",
       "floor": "2F_RAIL",
       "x": 25.72,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 33,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_07",
       "floor": "2F_RAIL",
       "x": 21.92,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 28,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_08",
       "floor": "2F_RAIL",
       "x": 18.97,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 22,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_09",
       "floor": "2F_RAIL",
       "x": 16.57,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 17,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_10",
       "floor": "2F_RAIL",
       "x": 14.52,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_11",
       "floor": "2F_RAIL",
       "x": 12.72,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_12",
       "floor": "2F_RAIL",
       "x": 11.08,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_13",
       "floor": "2F_RAIL",
       "x": 9.54,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_14",
       "floor": "2F_RAIL",
       "x": 8.06,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_15",
       "floor": "2F_RAIL",
       "x": 6.61,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_16",
       "floor": "2F_RAIL",
       "x": 5.14,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_17",
       "floor": "2F_RAIL",
       "x": 3.61,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_18",
       "floor": "2F_RAIL",
       "x": 1.98,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_19",
       "floor": "2F_RAIL",
       "x": 0.2,
-      "y": 25.86
+      "y": 25.86,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_20",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 21.56
+      "y": 21.56,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_21",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 19.69
+      "y": 19.69,
+      "focal_mm": 16,
+      "f_number": 8.0
     },
     {
       "id": "CAM_2F_22",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 18.19
+      "y": 18.19,
+      "focal_mm": 16,
+      "f_number": 13.0
     },
     {
       "id": "CAM_2F_23",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 16.91
+      "y": 16.91,
+      "focal_mm": 16,
+      "f_number": 11.0
     },
     {
       "id": "CAM_2F_24",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 15.79
+      "y": 15.79,
+      "focal_mm": 16,
+      "f_number": 7.1
     },
     {
       "id": "CAM_2F_25",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 14.77
+      "y": 14.77,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_26",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 13.81
+      "y": 13.81,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_27",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 12.88
+      "y": 12.88,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_28",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 11.94
+      "y": 11.94,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_29",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 10.98
+      "y": 10.98,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_30",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 9.96
+      "y": 9.96,
+      "focal_mm": 16,
+      "f_number": 7.1
     },
     {
       "id": "CAM_2F_31",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 8.84
+      "y": 8.84,
+      "focal_mm": 16,
+      "f_number": 11.0
     },
     {
       "id": "CAM_2F_32",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 7.57
+      "y": 7.57,
+      "focal_mm": 16,
+      "f_number": 13.0
     },
     {
       "id": "CAM_2F_33",
       "floor": "2F_STAGE",
       "x": -0.43,
-      "y": 6.06
+      "y": 6.06,
+      "focal_mm": 16,
+      "f_number": 8.0
     },
     {
       "id": "CAM_2F_34",
       "floor": "2F_RAIL",
       "x": 0.15,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_35",
       "floor": "2F_RAIL",
       "x": 1.93,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_36",
       "floor": "2F_RAIL",
       "x": 3.55,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_37",
       "floor": "2F_RAIL",
       "x": 5.07,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_38",
       "floor": "2F_RAIL",
       "x": 6.53,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_39",
       "floor": "2F_RAIL",
       "x": 7.97,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_40",
       "floor": "2F_RAIL",
       "x": 9.44,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_41",
       "floor": "2F_RAIL",
       "x": 10.96,
-      "y": -0.0
+      "y": -0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_42",
       "floor": "2F_RAIL",
       "x": 12.58,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_43",
       "floor": "2F_RAIL",
       "x": 14.35,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_44",
       "floor": "2F_RAIL",
       "x": 16.37,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 16,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_45",
       "floor": "2F_RAIL",
       "x": 18.73,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 21,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_46",
       "floor": "2F_RAIL",
       "x": 21.61,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 27,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_47",
       "floor": "2F_RAIL",
       "x": 25.33,
-      "y": -0.0
+      "y": -0.0,
+      "focal_mm": 33,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_48",
       "floor": "2F_RAIL",
       "x": 30.43,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_49",
       "floor": "2F_RAIL",
       "x": 38.13,
-      "y": 0.0
+      "y": 0.0,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_50",
       "floor": "2F_RAIL",
       "x": 42.91,
-      "y": 2.5
+      "y": 2.5,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_51",
       "floor": "2F_RAIL",
       "x": 42.91,
-      "y": 6.71
+      "y": 6.71,
+      "focal_mm": 35,
+      "f_number": 4.0
     },
     {
       "id": "CAM_2F_52",
       "floor": "2F_RAIL",
       "x": 42.91,
-      "y": 10.76
+      "y": 10.76,
+      "focal_mm": 35,
+      "f_number": 4.0
     }
   ]
 }
