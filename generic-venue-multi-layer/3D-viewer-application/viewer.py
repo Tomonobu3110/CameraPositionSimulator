@@ -10,6 +10,10 @@
                       カスケード→カメラ、という同期ケーブル配線を表示する(詳細はsync.py/
                       SYNC_WIRING_DESIGN.md参照)。在庫の本数超過・どの規格長も物理的に届かない
                       区間がある場合は、右側のパネルに赤字で表示する(エラー停止はしない)。
+タブ5「Sync Wiring (Unequal)」: タブ4と同じSTAGE0構造だが、グループ内の等長配線の制約
+                      (段数・モデル・ケーブル長の統一)を撤廃した版(詳細はsync_unequal.py/
+                      SYNC_WIRING_UNEQUAL_DESIGN.md参照)。枝ごとに木の深さが異なってよく、
+                      1台の分配器がカメラ直結と下位分配器への接続を混在させられる。
 
 generic-venue-with-72camera/viewer.py との違い:
   - カメラの配置(x,y,フロア)はコンフィグで固定(自動生成・壁沿い前提ではないため、ビューア側で
@@ -17,11 +21,12 @@ generic-venue-with-72camera/viewer.py との違い:
   - フロア数は2つ固定ではなく任意(1F/2F/3F...)。平面図の色分けはフロアの登場順に自動割当する。
 
 操作:
-  共通        : 上部のタブをクリック、または 1/2/3/4キーでタブ切替 / c=画像保存 / q,Esc=終了
+  共通        : 上部のタブをクリック、または 1/2/3/4/5キーでタブ切替 / c=画像保存 / q,Esc=終了
   Placement/FOV: 平面図クリック=カメラ選択 / n,→=次 / p,←=前 / z,x=焦点距離 -/+ / a,s=F値 -/+
   Power Wiring : 平面図クリック=電源タップ選択 / n,→=次 / p,←=前
   LAN Wiring   : 平面図クリック=HUB選択 / n,→=次 / p,←=前
   Sync Wiring  : 平面図クリック=分配器選択 / n,→=次 / p,←=前
+  Sync Wiring (Unequal): 平面図クリック=分配器選択 / n,→=次 / p,←=前
 """
 import argparse
 import json
@@ -35,6 +40,7 @@ from camera import FNUMBERS, FOCALS, depth_of_field, intrinsics
 from lan import LanPlanError, compute_lan_plan
 from power import compute_power_plan
 from sync import compute_sync_plan
+from sync_unequal import compute_sync_unequal_plan
 from world import RED, World, floor_color
 
 VIEW_W = 1024        # 右パネルの表示幅 [px]
@@ -43,7 +49,8 @@ TAB_H = 36           # タブバーの高さ [px]
 YELLOW = (0, 230, 255)
 WHITE, GRAY_TXT = (235, 235, 235), (170, 170, 170)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
-TABS = ["1: Placement / FOV", "2: Power Wiring", "3: LAN Wiring", "4: Sync Wiring"]
+TABS = ["1: Placement / FOV", "2: Power Wiring", "3: LAN Wiring", "4: Sync Wiring",
+        "5: Sync Wiring (Unequal)"]
 DEFAULT_MAX_POWER_CABLE_LEN = 5.0   # configs/constraints.json が無い/値が無い場合の既定値 [m]
 DEFAULT_MAX_LAN_CABLE_LEN = 30.0
 
@@ -235,6 +242,102 @@ def flatten_sync_devices(sync_plan):
                 flat.append({"id": dev["id"], "xy": dev["xy"], "group": floor_id, "stage": stage_idx + 1,
                             "name": model["name"], "ports": model["ports"], "device": dev, "in_edge": in_edge})
     return flat
+
+
+def flatten_sync_unequal_devices(plan):
+    """sync_unequal plan から、選択・クリック対象になる全デバイス(STAGE0+各グループの
+    木に現れる全分配器)を1本のリストにする。各要素: {"id","xy","group"(STAGE0はNone),
+    "name","ports","device"(元のdevice dict。STAGE0はNone),"in_edge"(このデバイスへの
+    入力側の区間情報。STAGE0はNone)}。"""
+    flat = [
+        {"id": "STAGE0", "xy": plan["stage0"]["xy"], "group": None,
+         "name": plan["stage0"]["name"], "ports": plan["stage0"]["ports"],
+         "device": None, "in_edge": None},
+    ]
+
+    def walk(device, floor_id, in_edge):
+        flat.append({"id": device["id"], "xy": device["xy"], "group": floor_id,
+                      "name": device["name"], "ports": device["ports"],
+                      "device": device, "in_edge": in_edge})
+        for child in device["children"]:
+            if child["item"]["kind"] == "device":
+                walk(child["item"], floor_id, child)
+
+    for floor_id, g in plan["groups"].items():
+        walk(g["root"], floor_id, g["stage0_edge"])
+    return flat
+
+
+def render_sync_unequal_info(item, flat_devices, plan, w):
+    """選択中デバイスの詳細(配下への配線長。カメラ直結/下位分配器のどちらでもよい)と、
+    在庫の使用量・超過(本数・長さ不足)、全デバイスの一覧を表示するパネル。"""
+    sel_id = item["id"] if item else None
+    rows = []
+
+    usage = plan["inventory_usage"]
+    overage = plan["inventory_overage"]
+    shortfalls = plan["length_shortfall"]
+    rows.append(("inventory usage:", GRAY_TXT, False))
+    rows.append(("  splitters: " + ", ".join(f"{n}x{c}" for n, c in usage["splitters"].items()), WHITE, False))
+    rows.append(("  cables:    " + ", ".join(f"{ln:g}m x{c}" for ln, c in usage["cables"].items()), WHITE, False))
+    if overage["splitters"] or overage["cables"]:
+        rows.append(("", WHITE, False))
+        rows.append(("INVENTORY EXCEEDED (need to purchase more):", RED, False))
+        for name, over in overage["splitters"].items():
+            rows.append((f"  splitter {name}: {over} over stock", RED, False))
+        for ln, over in overage["cables"].items():
+            rows.append((f"  cable {ln:g}m: {over} over stock", RED, False))
+    if shortfalls:
+        rows.append(("", WHITE, False))
+        rows.append(("CABLE TOO SHORT (no catalog length reaches this far):", RED, False))
+        for sf in shortfalls:
+            rows.append((f"  {sf['group']} {sf['from']}->{sf['to']}: needs {sf['required_m']:.1f}m, "
+                         f"longest available {sf['longest_available_m']:g}m "
+                         f"(short by {sf['shortfall_m']:.1f}m)", RED, False))
+    rows.append(("", WHITE, False))
+
+    if item is None:
+        rows.append(("(no device)", GRAY_TXT, False))
+    else:
+        group_label = item["group"] or "(shared, feeds all groups)"
+        rows.append((f"{item['id']}   group={group_label}   "
+                      f"type={item['name']}({item['ports']}p)", WHITE, False))
+        rows.append((f"position: ({item['xy'][0]:.2f}, {item['xy'][1]:.2f}) m", WHITE, False))
+        if item["id"] == "STAGE0":
+            rows.append((f"  mounted on wall of floor={plan['stage0']['floor']}", WHITE, False))
+            for floor_id, g in plan["groups"].items():
+                e = g["stage0_edge"]
+                flag = "" if e["length_shortfall_m"] <= 0 else f"  SHORT BY {e['length_shortfall_m']:.1f}m"
+                rows.append((f"  -> {g['root']['id']} ({floor_id}): cable {e['cable_len_m']:g}m "
+                             f"(required {e['required_max_m']:.2f}m){flag}",
+                             RED if e["length_shortfall_m"] > 0 else WHITE, False))
+        if item["in_edge"] is not None:
+            e = item["in_edge"]
+            flag = "" if e["length_shortfall_m"] <= 0 else f"  SHORT BY {e['length_shortfall_m']:.1f}m"
+            rows.append((f"incoming cable: {e['cable_len_m']:g}m (required {e['required_max_m']:.2f}m)"
+                         f"{flag}", RED if e["length_shortfall_m"] > 0 else WHITE, False))
+        dev = item["device"]
+        if dev is not None:
+            rows.append(("", WHITE, False))
+            total = 0.0
+            for child in sorted(dev["children"], key=lambda c: c["item"]["id"]):
+                kind = "camera" if child["item"]["kind"] == "camera" else "splitter"
+                flag = "" if child["length_shortfall_m"] <= 0 else f"  SHORT BY {child['length_shortfall_m']:.1f}m"
+                rows.append((f"  -> {child['item']['id']:<18s} ({kind:<8s}) required={child['length']:5.2f}m "
+                             f"cable={child['cable_len_m']:g}m{flag}",
+                             RED if child["length_shortfall_m"] > 0 else WHITE, False))
+                total += child["length"]
+            rows.append(("", WHITE, False))
+            rows.append((f"total required length (this device's own children): {total:.2f} m", WHITE, False))
+
+    rows.append(("", WHITE, False))
+    rows.append((f"All sync devices ({len(flat_devices)}):", GRAY_TXT, False))
+    for d in flat_devices:
+        is_sel = d["id"] == sel_id
+        text = (f"  {d['id']:<24s} group={(d['group'] or '-'):<9s} "
+                f"type={d['name']:<9s} pos=({d['xy'][0]:6.2f}, {d['xy'][1]:6.2f}) m")
+        rows.append((text, YELLOW if is_sel else WHITE, is_sel))
+    return render_rows(rows, w)
 
 
 def render_sync_info(item, flat_devices, sync_plan, w):
@@ -470,6 +573,64 @@ class Plan:
                         cv2.drawMarker(img, dp, YELLOW, cv2.MARKER_SQUARE, 16, 2)
         return img
 
+    def render_sync_unequal(self, plan, flat_devices, sel_idx):
+        img = self._background()
+        for cid, cd in self.world.cam_defs.items():    # カメラは淡い点として背景に表示
+            bright = self.world.floor_color_of(cid)
+            p = tuple(map(int, self.px((cd["x"], cd["y"]))))
+            cv2.circle(img, p, 4, dim(bright, 0.55), -1, cv2.LINE_AA)
+            cv2.circle(img, p, 4, bright, 1, cv2.LINE_AA)
+
+        sel_id = flat_devices[sel_idx]["id"] if flat_devices and 0 <= sel_idx < len(flat_devices) else None
+        stage0 = plan["stage0"]
+        s0p = tuple(map(int, self.px(stage0["xy"])))
+
+        for floor_id in self.world.floor_order:          # STAGE0 -> 各グループの根(壁沿い)
+            g = plan["groups"].get(floor_id)
+            if g is None:
+                continue
+            bright = floor_color(self.world.floor_order.index(floor_id))
+            root = g["root"]
+            edge0 = g["stage0_edge"]
+            is_sel = sel_id in ("STAGE0", root["id"])
+            color, thick = (bright, 3) if is_sel else (dim(bright), 1)
+            pts = [tuple(map(int, self.px(p))) for p in edge0["path"]]
+            for a, b in zip(pts[:-1], pts[1:]):
+                cv2.line(img, a, b, color, thick, cv2.LINE_AA)
+            if is_sel:
+                mid = pts[len(pts) // 2]
+                cv2.putText(img, f"{edge0['cable_len_m']:.1f}m", (mid[0] + 4, mid[1] - 4),
+                            FONT, 0.4, WHITE, 1, cv2.LINE_AA)
+
+        cv2.drawMarker(img, s0p, WHITE, cv2.MARKER_DIAMOND, 14 if sel_id == "STAGE0" else 10, 2)
+
+        def draw_device(device, bright):
+            is_sel = device["id"] == sel_id
+            color, thick = (bright, 3) if is_sel else (dim(bright), 1)
+            for child in device["children"]:
+                pts = [tuple(map(int, self.px(p))) for p in child["path"]]
+                for a, b in zip(pts[:-1], pts[1:]):
+                    cv2.line(img, a, b, color, thick, cv2.LINE_AA)
+                if is_sel:
+                    mid = pts[len(pts) // 2]
+                    cv2.putText(img, f"{child['cable_len_m']:.1f}m", (mid[0] + 4, mid[1] - 4),
+                                FONT, 0.4, WHITE, 1, cv2.LINE_AA)
+            dp = tuple(map(int, self.px(device["xy"])))
+            cv2.drawMarker(img, dp, bright, cv2.MARKER_SQUARE, 10 if is_sel else 8, 2)
+            if is_sel:
+                cv2.drawMarker(img, dp, YELLOW, cv2.MARKER_SQUARE, 16, 2)
+            for child in device["children"]:
+                if child["item"]["kind"] == "device":
+                    draw_device(child["item"], bright)
+
+        for floor_id in self.world.floor_order:
+            g = plan["groups"].get(floor_id)
+            if g is None:
+                continue
+            bright = floor_color(self.world.floor_order.index(floor_id))
+            draw_device(g["root"], bright)
+        return img
+
     def nearest(self, x, y, ids):
         d = [np.hypot(*(self.px((self.world.cam_defs[cid]["x"], self.world.cam_defs[cid]["y"])) - (x, y)))
              for cid in ids]
@@ -492,6 +653,9 @@ class Plan:
             return 0
         d = [np.hypot(*(self.px(dv["xy"]) - (x, y))) for dv in flat_devices]
         return int(np.argmin(d))
+
+    def nearest_sync_unequal(self, x, y, flat_devices):
+        return self.nearest_sync(x, y, flat_devices)
 
 
 def tab_bounds(width):
@@ -610,6 +774,37 @@ def compose_sync(world, plan, sync_plan, flat_devices, sel_idx):
     return np.vstack([draw_tabs(body.shape[1], 3), body])
 
 
+def compose_sync_unequal(world, plan, sync_unequal_plan, flat_devices, sel_idx):
+    pl = plan.render_sync_unequal(sync_unequal_plan, flat_devices, sel_idx)
+    item = flat_devices[sel_idx] if flat_devices and 0 <= sel_idx < len(flat_devices) else None
+    overage = sync_unequal_plan["inventory_overage"]
+    has_overage = bool(overage["splitters"] or overage["cables"])
+    has_shortfall = bool(sync_unequal_plan["length_shortfall"])
+    summary = "no inventory problems"
+    if has_overage or has_shortfall:
+        parts = []
+        if has_overage:
+            parts.append("INVENTORY EXCEEDED")
+        if has_shortfall:
+            parts.append("CABLE TOO SHORT somewhere")
+        summary = " / ".join(parts) + " -- see panel on the right"
+    help_ = ["click: select device (stage0 diamond, or a group's splitter square)   "
+             "n / ->: next   p / <-: prev   c: save image   q / Esc: quit",
+             "bright/thick cable = selected device's own links   dim/thin = other devices (length hidden)",
+             "no equal-length constraint: branch depth, splitter model, and cable length are chosen "
+             "per-branch (see SYNC_WIRING_UNEQUAL_DESIGN.md)",
+             summary]
+    info = render_sync_unequal_info(item, flat_devices, sync_unequal_plan, VIEW_W)
+    top_h = max(pl.shape[0], info.shape[0])
+    h = top_h + 40 + 24 * len(help_)
+    body = np.zeros((h, PLAN_W + VIEW_W, 3), np.uint8)
+    body[:pl.shape[0], :PLAN_W] = pl
+    body[:info.shape[0], PLAN_W:] = info
+    for i, t in enumerate(help_):
+        cv2.putText(body, t, (12, top_h + 28 + 24 * i), FONT, 0.55, GRAY_TXT, 1, cv2.LINE_AA)
+    return np.vstack([draw_tabs(body.shape[1], 4), body])
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
@@ -659,11 +854,16 @@ def main():
         sp = compute_sync_plan(world.floors, world.cam_defs, constraints["sync"])
         return sp, flatten_sync_devices(sp)
 
+    def recompute_sync_unequal():
+        sp = compute_sync_unequal_plan(world.floors, world.cam_defs, constraints["sync"])
+        return sp, flatten_sync_unequal_devices(sp)
+
     win = "multi-layer venue viewer"
-    state = {"sel": sel, "tab": 0, "power_sel": 0, "lan_sel": 0, "sync_sel": 0}
+    state = {"sel": sel, "tab": 0, "power_sel": 0, "lan_sel": 0, "sync_sel": 0, "syncu_sel": 0}
     power_plan, flat_taps = recompute_power()
     lan_plan, flat_hubs, lan_error = recompute_lan()
     sync_plan, flat_devices = recompute_sync()
+    sync_unequal_plan, flat_devices_u = recompute_sync_unequal()
 
     def on_mouse(ev, x, y, *_):
         if ev != cv2.EVENT_LBUTTONDOWN:
@@ -680,8 +880,10 @@ def main():
             state["power_sel"] = plan.nearest_tap(x, yy, flat_taps)
         elif state["tab"] == 2:
             state["lan_sel"] = plan.nearest_hub(x, yy, flat_hubs)
-        else:
+        elif state["tab"] == 3:
             state["sync_sel"] = plan.nearest_sync(x, yy, flat_devices)
+        else:
+            state["syncu_sel"] = plan.nearest_sync_unequal(x, yy, flat_devices_u)
 
     cv2.namedWindow(win, cv2.WINDOW_AUTOSIZE)
     cv2.setMouseCallback(win, on_mouse)
@@ -689,7 +891,8 @@ def main():
     while True:
         cid = ids[state["sel"]]
         cur = lens[cid]
-        key_state = (state["tab"], cid, *cur, state["power_sel"], state["lan_sel"], state["sync_sel"])
+        key_state = (state["tab"], cid, *cur, state["power_sel"], state["lan_sel"], state["sync_sel"],
+                     state["syncu_sel"])
         if shown != key_state:
             shown = key_state
             if state["tab"] == 0:
@@ -698,8 +901,10 @@ def main():
                 img = compose_power(world, plan, power_plan, flat_taps, state["power_sel"])
             elif state["tab"] == 2:
                 img = compose_lan(world, plan, lan_plan, lan_error, flat_hubs, state["lan_sel"])
-            else:
+            elif state["tab"] == 3:
                 img = compose_sync(world, plan, sync_plan, flat_devices, state["sync_sel"])
+            else:
+                img = compose_sync_unequal(world, plan, sync_unequal_plan, flat_devices_u, state["syncu_sel"])
             cv2.imshow(win, img)
         k = cv2.waitKeyEx(30)
         if k in (ord("q"), 27) or cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
@@ -712,6 +917,8 @@ def main():
             state["tab"] = 2
         elif k == ord("4"):
             state["tab"] = 3
+        elif k == ord("5"):
+            state["tab"] = 4
         elif k in (ord("n"), 2555904, 65363):            # n / → (Windows, Linux)
             if state["tab"] == 0:
                 state["sel"] = (state["sel"] + 1) % len(ids)
@@ -721,6 +928,8 @@ def main():
                 state["lan_sel"] = (state["lan_sel"] + 1) % len(flat_hubs)
             elif state["tab"] == 3 and flat_devices:
                 state["sync_sel"] = (state["sync_sel"] + 1) % len(flat_devices)
+            elif state["tab"] == 4 and flat_devices_u:
+                state["syncu_sel"] = (state["syncu_sel"] + 1) % len(flat_devices_u)
         elif k in (ord("p"), 2424832, 65361):          # p / ←
             if state["tab"] == 0:
                 state["sel"] = (state["sel"] - 1) % len(ids)
@@ -730,6 +939,8 @@ def main():
                 state["lan_sel"] = (state["lan_sel"] - 1) % len(flat_hubs)
             elif state["tab"] == 3 and flat_devices:
                 state["sync_sel"] = (state["sync_sel"] - 1) % len(flat_devices)
+            elif state["tab"] == 4 and flat_devices_u:
+                state["syncu_sel"] = (state["syncu_sel"] - 1) % len(flat_devices_u)
         elif state["tab"] == 0 and k == ord("z"):
             cur[0] = max(cur[0] - 1, 0)
         elif state["tab"] == 0 and k == ord("x"):
