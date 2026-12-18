@@ -20,6 +20,7 @@ generic-venue-with-72camera/viewer.py との違い:
 """
 import argparse
 import json
+import math
 import os
 
 import cv2
@@ -143,6 +144,19 @@ def render_rows(rows, w):
     return img
 
 
+def cable_length_buckets(lengths, bucket=5.0):
+    """lengths(配線長のリスト)を bucket[m]刻みの区間(0-5, 5-10, ...]に集計し、
+    [(区間上限, 本数), ...] を返す(空なら [])。各区間は上限を含む(5.0mちょうどは0-5側)。"""
+    if not lengths:
+        return []
+    n_buckets = max(1, math.ceil(max(lengths) / bucket))
+    counts = [0] * n_buckets
+    for length in lengths:
+        idx = max(0, math.ceil(length / bucket) - 1) if length > 0 else 0
+        counts[min(idx, n_buckets - 1)] += 1
+    return [((i + 1) * bucket, counts[i]) for i in range(n_buckets)]
+
+
 def render_lan_info(hub, flat_hubs, lan_plan, lan_error, w):
     """選択中HUBの詳細(カメラ別/バックボーンの配線長)と、全HUBの一覧を表示するパネル。
     lan_error が設定されていれば(在庫不足・配線長超過など)、そのエラー内容を表示する。"""
@@ -173,6 +187,16 @@ def render_lan_info(hub, flat_hubs, lan_plan, lan_error, w):
         if hub["cameras"]:
             rows.append(("", WHITE, False))
             rows.append((f"total cable length (this hub): {total:.2f} m", WHITE, False))
+
+    all_lengths = [c["length"] for h in flat_hubs for c in h["cameras"]]
+    buckets = cable_length_buckets(all_lengths)
+    if buckets:
+        rows.append(("", WHITE, False))
+        rows.append((f"cable length tally, all {len(all_lengths)} cameras (5m buckets):", GRAY_TXT, False))
+        lo = 0.0
+        for hi, count in buckets:
+            rows.append((f"  {lo:5.1f}-{hi:4.1f}m : {count:3d} cables", WHITE, False))
+            lo = hi
 
     rows.append(("", WHITE, False))
     rows.append((f"All hubs ({len(flat_hubs)}):", GRAY_TXT, False))
