@@ -470,7 +470,12 @@ def compute_sync_plan(floors, cam_defs, sync_constraints, max_depth=6):
         path_local = wall_path(lo, hi, corner_s, w, d)
         if s0 > s_t:
             path_local = list(reversed(path_local))
-        path = [stage0_candidate_xy] + [(px + ox, py + oy) for px, py in path_local]
+        # wall_pathの終点はhost_floorの壁上でのtarget_xyの投影点(drop_t分だけtarget_xyから
+        # ズレている)。host_floor自身の場合はdrop_t≈0(target_xyは元々host_floorの壁上に
+        # あるため重複点になるだけで無害)だが、別フロアの場合はこの投影点がtarget_xyの実座標と
+        # 一致しないため、最後にtarget_xy自身を足して引き込み線(drop)区間を描画に反映する
+        # (requiredの計算にはdrop_tが元々含まれているが、pathには未反映だったバグ)。
+        path = [stage0_candidate_xy] + [(px + ox, py + oy) for px, py in path_local] + [target_xy]
         height_extra = 0.0 if floor_id == host_floor else floors[floor_id]["height"]
         required = abs(s_t - s0) + drop0 + drop_t + height_extra
         return required, path
