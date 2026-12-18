@@ -9,5 +9,18 @@
       {"name": "1G_5", "ports": 5, "count": 2},
       {"name": "TEG-3102", "ports": 8, "count": 5}
     ]
+  },
+  "sync": {
+    "splitter_inventory": [
+      {"name": "ES246", "ports": 24, "count": 6},
+      {"name": "ALICE", "ports": 12, "count": 3},
+      {"name": "DcodeTC", "ports": 4, "count": 3}
+    ],
+    "cable_inventory": [
+      {"length_m": 22.86, "count": null},
+      {"length_m": 30.0, "count": 2},
+      {"length_m": 15.0, "count": 6},
+      {"length_m": 8.0, "count": 36}
+    ]
   }
 }
