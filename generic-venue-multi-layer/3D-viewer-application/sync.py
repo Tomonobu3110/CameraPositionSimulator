@@ -89,11 +89,22 @@ def devices_per_stage(fanouts, n_leaves):
     return counts
 
 
+def balanced_chunk_sizes(n, cap):
+    """n個を、台数(=ceil(n/cap), capは変えない)は変えずにできるだけ均等なサイズのチャンクに
+    分けるときの各チャンクのサイズを返す(先頭からcap台ずつ機械的に切り出すと、割り切れない
+    場合に最後のチャンクだけ少なくなり偏る。例: n=38,cap=23 なら台数ずつ切り出すと23台/15台に
+    なるが、均等なら19台/19台にできる)。サイズの差は最大1。"""
+    count = -(-n // cap)  # ceil division。台数そのものはcapの切り出しと変わらない
+    base, extra = divmod(n, count)
+    return [base + 1 if i < extra else base for i in range(count)]
+
+
 def cluster_along_perimeter(items, xy_of, w, d, ox, oy, corner_s, cap, id_prefix):
     """items(各要素=下位の1台 or 1カメラ)を、フロアのwiring_perimeter上の周長座標でソートし、
-    cap台ずつ連続したチャンクに分ける(power.pyのgroup_by_distanceと違い、配線長の上限ではなく
-    台数の上限でチャンク分けする。同期は等長配線のため、チャンクごとの長さ調整はせず、
-    グループ全体での最大値を後段でケーブル規格選びに使う)。
+    台数(=ceil(len(items)/cap))はcapで決めつつ、各チャンクのサイズは均等にして分ける
+    (power.pyのgroup_by_distanceと違い、配線長の上限ではなく台数の上限でチャンク分けする。
+    同期は等長配線のため、チャンクごとの長さ調整はせず、グループ全体での最大値を後段で
+    ケーブル規格選びに使う)。
 
     戻り値: [{"id","xy","members":[item,...],"lengths":{item: length},"paths":{item: path}}, ...]
     """
@@ -110,8 +121,10 @@ def cluster_along_perimeter(items, xy_of, w, d, ox, oy, corner_s, cap, id_prefix
 
     items_sorted = sorted(items, key=adjusted_s)
     devices = []
-    for i in range(0, len(items_sorted), cap):
-        chunk = items_sorted[i:i + cap]
+    idx = 0
+    for size in balanced_chunk_sizes(len(items_sorted), cap):
+        chunk = items_sorted[idx:idx + size]
+        idx += size
         s_vals = {it: adjusted_s(it) for it in chunk}
         s_mean = sum(s_vals.values()) / len(s_vals)
         dev_local = seg_point((corner_s + s_mean) % p, w, d)
@@ -177,9 +190,9 @@ STAGE_DEPTH_IMPROVEMENT_THRESHOLD_M = 12.0
 一方で「実距離が一番短い候補を無条件で選ぶ」と、全段を最小分配(DcodeTC)にする極端な多段
 構成が選ばれ、在庫を大幅に超える非現実的な結果になることが判明した。そのため、深さを1つ
 増やして改善する量がこの閾値未満になった時点で打ち切る貪欲法にする(SYNC_WIRING_DESIGN.md
-§14⑤)。1F(20台)で検証: 1段(66.4m)→2段のDcodeTC+ALICE×2台(46.5m、改善19.9m、採用)→
-3段のDcodeTC×3段(36.2m、改善10.3m)。この3段への深追いを止めるため、閾値は10.3mより大きい
-必要がある。"""
+§14⑤)。1F(20台)で検証(balanced_chunk_sizes導入後の数値。§14⑦参照): 1段(66.4m)→
+2段のDcodeTC+ALICE×2台(43.7m、改善22.6m、採用)→3段(32.3m、改善11.4m)。この3段への
+深追いを止めるため、閾値は11.4mより大きい必要がある。"""
 
 
 def choose_stage_sequence(cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id,
