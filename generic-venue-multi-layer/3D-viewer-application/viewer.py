@@ -148,6 +148,10 @@ def render_power_info(tap, flat_taps, w):
 
 
 def render_rows(rows, w):
+    """text は通常の文字列の他、[(segment_text, x_offset_px), ...] も渡せる(列として
+    固定x座標に描画する。Hersheyフォントはプロポーショナルのため、文字列をスペースで
+    揃えても実際の描画位置は揃わない。列を揃えたい箇所はtext_colsで幅を計算し、
+    固定ピクセル位置を使う)。"""
     line_h = 24
     h = 30 + line_h * len(rows)
     img = np.full((h, w, 3), 40, np.uint8)
@@ -155,8 +159,25 @@ def render_rows(rows, w):
         y = 26 + line_h * i
         if hl:
             cv2.rectangle(img, (4, y - 17), (w - 4, y + 7), (70, 70, 30), -1)
-        cv2.putText(img, text, (12, y), FONT, 0.55, color, 1, cv2.LINE_AA)
+        if isinstance(text, list):
+            for seg_text, x in text:
+                cv2.putText(img, seg_text, (12 + x, y), FONT, 0.55, color, 1, cv2.LINE_AA)
+        else:
+            cv2.putText(img, text, (12, y), FONT, 0.55, color, 1, cv2.LINE_AA)
     return img
+
+
+def text_col_offsets(columns, gap_px=14, scale=0.55, thickness=1):
+    """columns: [[col0の全文字列(見出し含む)], [col1の全文字列], ...]。
+    各列の最大描画幅(cv2.getTextSizeベース、プロポーショナルフォントの実幅)から、
+    列ごとの開始x座標(px、先頭列=0起点)を返す。"""
+    offsets = []
+    x = 0
+    for values in columns:
+        offsets.append(x)
+        width = max(cv2.getTextSize(v, FONT, scale, thickness)[0][0] for v in values)
+        x += width + gap_px
+    return offsets
 
 
 def cable_length_buckets(lengths, bucket=5.0):
@@ -304,11 +325,20 @@ def render_sync_unequal_info(item, flat_devices, plan, w):
                       f"type={item['name']}({item['ports']}p)", WHITE, False))
         rows.append((f"position: ({item['xy'][0]:.2f}, {item['xy'][1]:.2f}) m", WHITE, False))
         if item["id"] == "STAGE0":
-            rows.append((f"  mounted on wall of floor={plan['stage0']['floor']}", WHITE, False))
+            rows.append(("incoming cable: n/a (lockit)", WHITE, False))
+            edges = [g["stage0_edge"] for g in plan["groups"].values()]
+            longest = max(edges, key=lambda e: e["required_max_m"])
+            flag = "" if longest["length_shortfall_m"] <= 0 else f"  SHORT BY {longest['length_shortfall_m']:.1f}m"
+            is_red = (longest["length_shortfall_m"] > 0
+                      or longest["cable_len_m"] > plan["max_cable_len_m"])
+            rows.append((f"outgoing cable: {longest['cable_len_m']:g}m "
+                         f"(max required {longest['required_max_m']:.2f}m){flag}",
+                         RED if is_red else WHITE, False))
+            rows.append(("", WHITE, False))
             for floor_id, g in plan["groups"].items():
                 e = g["stage0_edge"]
                 flag = "" if e["length_shortfall_m"] <= 0 else f"  SHORT BY {e['length_shortfall_m']:.1f}m"
-                rows.append((f"  -> {g['root']['id']} ({floor_id}): cable {e['cable_len_m']:g}m "
+                rows.append((f"  {g['root']['id']} ({floor_id}): cable {e['cable_len_m']:g}m "
                              f"(required {e['required_max_m']:.2f}m){flag}",
                              RED if e["length_shortfall_m"] > 0 else WHITE, False))
         if item["in_edge"] is not None:
@@ -318,25 +348,35 @@ def render_sync_unequal_info(item, flat_devices, plan, w):
                          f"{flag}", RED if e["length_shortfall_m"] > 0 else WHITE, False))
         dev = item["device"]
         if dev is not None:
+            if dev["children"]:
+                longest = max(dev["children"], key=lambda c: c["length"])
+                flag = "" if longest["length_shortfall_m"] <= 0 else f"  SHORT BY {longest['length_shortfall_m']:.1f}m"
+                is_red = (longest["length_shortfall_m"] > 0
+                          or longest["cable_len_m"] > plan["max_cable_len_m"])
+                rows.append((f"outgoing cable: {longest['cable_len_m']:g}m "
+                             f"(max required {longest['length']:.2f}m){flag}",
+                             RED if is_red else WHITE, False))
             rows.append(("", WHITE, False))
-            total = 0.0
             for child in sorted(dev["children"], key=lambda c: c["item"]["id"]):
                 kind = "camera" if child["item"]["kind"] == "camera" else "splitter"
                 flag = "" if child["length_shortfall_m"] <= 0 else f"  SHORT BY {child['length_shortfall_m']:.1f}m"
-                rows.append((f"  -> {child['item']['id']:<18s} ({kind:<8s}) required={child['length']:5.2f}m "
+                rows.append((f"  {child['item']['id']:<18s} ({kind:<8s}) {child['length']:5.2f}m "
                              f"cable={child['cable_len_m']:g}m{flag}",
                              RED if child["length_shortfall_m"] > 0 else WHITE, False))
-                total += child["length"]
-            rows.append(("", WHITE, False))
-            rows.append((f"total required length (this device's own children): {total:.2f} m", WHITE, False))
 
     rows.append(("", WHITE, False))
-    rows.append((f"All sync devices ({len(flat_devices)}):", GRAY_TXT, False))
+    header_label = f"All sync devices ({len(flat_devices)}):"
+    id_vals = [header_label] + [d["id"] for d in flat_devices]
+    group_vals = ["group"] + [d["group"] or "-" for d in flat_devices]
+    type_vals = ["type"] + [d["name"] for d in flat_devices]
+    x_id, x_group, x_type, x_pos = text_col_offsets([id_vals, group_vals, type_vals, ["pos"]])
+    rows.append(([(header_label, x_id), ("group", x_group), ("type", x_type), ("pos", x_pos)],
+                 GRAY_TXT, False))
     for d in flat_devices:
         is_sel = d["id"] == sel_id
-        text = (f"  {d['id']:<24s} group={(d['group'] or '-'):<9s} "
-                f"type={d['name']:<9s} pos=({d['xy'][0]:6.2f}, {d['xy'][1]:6.2f}) m")
-        rows.append((text, YELLOW if is_sel else WHITE, is_sel))
+        cols = [(d["id"], x_id), (d["group"] or "-", x_group), (d["name"], x_type),
+                (f"({d['xy'][0]:6.2f}, {d['xy'][1]:6.2f}) m", x_pos)]
+        rows.append((cols, YELLOW if is_sel else WHITE, is_sel))
     return render_rows(rows, w)
 
 
@@ -376,12 +416,21 @@ def render_sync_info(item, flat_devices, sync_plan, w):
                       f"type={item['name']}({item['ports']}p)", WHITE, False))
         rows.append((f"position: ({item['xy'][0]:.2f}, {item['xy'][1]:.2f}) m", WHITE, False))
         if item["id"] == "STAGE0":
-            rows.append((f"  mounted on wall of floor={sync_plan['stage0']['floor']}", WHITE, False))
+            rows.append(("incoming cable: n/a (lockit)", WHITE, False))
+            edges0 = [g["edges"][0] for g in sync_plan["groups"].values()]
+            longest = max(edges0, key=lambda e: e["required_max_m"])
+            flag = "" if longest["length_shortfall_m"] <= 0 else f"  SHORT BY {longest['length_shortfall_m']:.1f}m"
+            is_red = (longest["length_shortfall_m"] > 0
+                      or longest["cable_len_m"] > sync_plan["max_cable_len_m"])
+            rows.append((f"outgoing cable: {longest['cable_len_m']:g}m "
+                         f"(required {longest['required_max_m']:.2f}m){flag}",
+                         RED if is_red else WHITE, False))
+            rows.append(("", WHITE, False))
             for floor_id, g in sync_plan["groups"].items():
                 e = g["edges"][0]  # stage0 -> その グループの1段目
                 stage1_id = g["stage_devices"][0][0]["id"]
                 flag = "" if e["length_shortfall_m"] <= 0 else f"  SHORT BY {e['length_shortfall_m']:.1f}m"
-                rows.append((f"  -> {stage1_id} ({floor_id}): cable {e['cable_len_m']:g}m "
+                rows.append((f"  {stage1_id} ({floor_id}): cable {e['cable_len_m']:g}m "
                              f"(required {e['required_max_m']:.2f}m){flag}",
                              RED if e["length_shortfall_m"] > 0 else WHITE, False))
         if item["in_edge"] is not None:
@@ -389,23 +438,35 @@ def render_sync_info(item, flat_devices, sync_plan, w):
             flag = "" if e["length_shortfall_m"] <= 0 else f"  SHORT BY {e['length_shortfall_m']:.1f}m"
             rows.append((f"incoming cable: {e['cable_len_m']:g}m (required {e['required_max_m']:.2f}m)"
                          f"{flag}", RED if e["length_shortfall_m"] > 0 else WHITE, False))
+        if item["group"] is not None:
+            e_out = sync_plan["groups"][item["group"]]["edges"][item["stage"]]
+            flag = "" if e_out["length_shortfall_m"] <= 0 else f"  SHORT BY {e_out['length_shortfall_m']:.1f}m"
+            is_red = (e_out["length_shortfall_m"] > 0
+                      or e_out["cable_len_m"] > sync_plan["max_cable_len_m"])
+            rows.append((f"outgoing cable: {e_out['cable_len_m']:g}m "
+                         f"(required {e_out['required_max_m']:.2f}m){flag}",
+                         RED if is_red else WHITE, False))
         dev = item["device"]
         if dev is not None:
             rows.append(("", WHITE, False))
-            total = 0.0
             for mid in sorted(dev["members"]):
-                rows.append((f"  {mid:<16s} required length = {dev['lengths'][mid]:5.2f} m", WHITE, False))
-                total += dev["lengths"][mid]
-            rows.append(("", WHITE, False))
-            rows.append((f"total required length (this device's own members): {total:.2f} m", WHITE, False))
+                rows.append((f"  {mid:<16s} {dev['lengths'][mid]:5.2f} m", WHITE, False))
 
     rows.append(("", WHITE, False))
-    rows.append((f"All sync devices ({len(flat_devices)}):", GRAY_TXT, False))
+    header_label = f"All sync devices ({len(flat_devices)}):"
+    id_vals = [header_label] + [d["id"] for d in flat_devices]
+    group_vals = ["group"] + [d["group"] or "-" for d in flat_devices]
+    stage_vals = ["stage"] + [str(d["stage"]) for d in flat_devices]
+    type_vals = ["type"] + [d["name"] for d in flat_devices]
+    x_id, x_group, x_stage, x_type, x_pos = text_col_offsets(
+        [id_vals, group_vals, stage_vals, type_vals, ["pos"]])
+    rows.append(([(header_label, x_id), ("group", x_group), ("stage", x_stage),
+                  ("type", x_type), ("pos", x_pos)], GRAY_TXT, False))
     for d in flat_devices:
         is_sel = d["id"] == sel_id
-        text = (f"  {d['id']:<20s} group={(d['group'] or '-'):<9s} stage={d['stage']} "
-                f"type={d['name']:<9s} pos=({d['xy'][0]:6.2f}, {d['xy'][1]:6.2f}) m")
-        rows.append((text, YELLOW if is_sel else WHITE, is_sel))
+        cols = [(d["id"], x_id), (d["group"] or "-", x_group), (str(d["stage"]), x_stage),
+                (d["name"], x_type), (f"({d['xy'][0]:6.2f}, {d['xy'][1]:6.2f}) m", x_pos)]
+        rows.append((cols, YELLOW if is_sel else WHITE, is_sel))
     return render_rows(rows, w)
 
 

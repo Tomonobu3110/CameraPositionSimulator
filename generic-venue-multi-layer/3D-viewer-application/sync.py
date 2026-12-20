@@ -450,6 +450,7 @@ def compute_sync_plan(floors, cam_defs, sync_constraints, max_depth=6):
       "inventory_usage": {"splitters": {name:count}, "cables": {length_m:count}},
       "inventory_overage": {"splitters": {name:over}, "cables": {length_m:over}},
       "length_shortfall": [{"group","from","to","required_m","longest_available_m","shortfall_m"}, ...],
+      "max_cable_len_m": 在庫カタログに存在する最長のケーブル規格長 [m],
     }
     """
     model_catalog = sorted(
@@ -538,4 +539,5 @@ def compute_sync_plan(floors, cam_defs, sync_constraints, max_depth=6):
         "inventory_usage": {"splitters": splitter_usage, "cables": cable_usage},
         "inventory_overage": {"splitters": splitter_overage, "cables": cable_overage},
         "length_shortfall": length_shortfall,
+        "max_cable_len_m": max_cable_len,
     }
