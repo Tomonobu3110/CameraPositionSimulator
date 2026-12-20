@@ -13,12 +13,22 @@ sync.py との違い(詳細は SYNC_WIRING_UNEQUAL_DESIGN.md 参照):
   1. 全カメラをアイテムとして開始する。
   2. アイテムを周長座標(best_cut_sでカット)でソートし、lan.pyのgroup_by_distance_strict
      と同じ貪欲グルーピングを1パス実行する(容量上限=在庫中の最大実効分配数、距離上限=
-     在庫中の最長ケーブル規格)。ただし在庫・距離が尽きてもエラーにはしない(§の通り)。
+     全員がカメラのパス(カメラ→分配器の直結区間)なら`recommended_camera_cable_len`、
+     それ以外(分配器→分配器・STAGE0→分配器の区間)なら在庫中の最長ケーブル規格)。
+     ただし在庫・距離が尽きてもエラーにはしない(§の通り)。
   3. 2台以上まとまったチャンクは新しい分配器1台に集約して1アイテムにする。1台しか
      まとまらなかったチャンク(浮いたアイテム)はそのまま次のパスに持ち越す。
   4. アイテムが1個になるまで2〜3を繰り返す。最後の1個がそのフロアの根(STAGE0直結)。
   5. 誰も集約できないパスがあれば、そのパスに限り距離上限を無視して容量上限だけで
      強制集約する(無限ループ防止。不足分はケーブル選定時にlength_shortfallとして記録)。
+
+`recommended_camera_cable_len`(カメラ-分配器間の推奨最大長)導入の経緯:
+  カメラ-分配器間・分配器-分配器間を区別せず在庫最長(例: 30m)まで許すと、現場で頻繁に
+  扱うカメラ直結ケーブルの大半が、フロア内のごく一部の遠距離ケースに引っ張られて不要に
+  長い規格になりがち(詳細はSYNC_WIRING_UNEQUAL_DESIGN.md §9参照)。カメラ直結だけ
+  より短い上限(推奨値)で先に細かくグルーピングし、分配器同士を束ねる上位パスは
+  在庫最長まで許すことで、カメラ直結ケーブルを極力その推奨長以内に収めつつ、
+  上位の「背骨」部分だけ長尺ケーブル(・購入による延長)を許容する設計にする。
 """
 from collections import Counter
 
@@ -66,8 +76,13 @@ def assign_splitter(count, model_catalog, splitter_remaining, splitter_usage, sp
 
 def build_floor_tree(cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id,
                       model_catalog, splitter_remaining, splitter_usage, splitter_overage,
-                      cable_inventory, cable_usage, cable_overage, length_shortfall):
+                      cable_inventory, cable_usage, cable_overage, length_shortfall,
+                      leaf_max_len):
     """1フロア分のカメラから、マルチパス貪欲グルーピングで木を組み立てる。
+
+    leaf_max_len: 全員がカメラのパス(カメラ→分配器の直結区間)で使う距離上限
+    (`recommended_camera_cable_len`、在庫最長以下)。分配器→分配器のパスは常に
+    在庫最長(full_max_len)を使う(モジュールdocstring参照)。
 
     戻り値: root。root["kind"]=="camera"(フロアにカメラが1台しかない場合)または
     "device"。"device"の場合: {"kind":"device","id","xy","name","ports",
@@ -77,11 +92,13 @@ def build_floor_tree(cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id,
     p = 2 * (w + d)
     items = [{"kind": "camera", "id": cid, "xy": cam_xy[cid]} for cid in cam_ids]
     group_size = max(effective_fanout(m["ports"]) for m in model_catalog)
-    max_len = max(e["length_m"] for e in cable_inventory)
+    full_max_len = max(e["length_m"] for e in cable_inventory)
     pass_idx = 0
 
     while len(items) > 1:
         pass_idx += 1
+        is_leaf_pass = all(it["kind"] == "camera" for it in items)
+        max_len = leaf_max_len if is_leaf_pass else full_max_len
         s_of, drop_of = {}, {}
         for idx, it in enumerate(items):
             p_local, drop = project_to_rect(it["xy"][0] - ox, it["xy"][1] - oy, w, d)
@@ -91,7 +108,7 @@ def build_floor_tree(cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id,
 
         groups = group_by_distance_loose(order, s_of, drop_of, group_size, max_len)
         if all(len(g) == 1 for g in groups) and len(items) > 1:
-            # 誰ともマージできない(全員が最長ケーブルでも届かない距離に孤立)。容量上限
+            # 誰ともマージできない(全員が距離上限でも届かない距離に孤立)。容量上限
             # だけで強制的にまとめる(距離の不足分は後段のchoose_cableでlength_shortfall
             # として記録される)。
             groups = group_by_distance_loose(order, s_of, drop_of, group_size, float("inf"))
@@ -169,6 +186,11 @@ def compute_sync_unequal_plan(floors, cam_defs, sync_constraints):
       "length_shortfall": [{"group","from","to","required_m","longest_available_m","shortfall_m"}, ...],
       "max_cable_len_m": 在庫カタログに存在する最長のケーブル規格長 [m],
     }
+
+    sync_constraints["recommended_camera_cable_len"](任意、省略時は在庫最長をそのまま使う):
+    カメラ→分配器の直結区間だけに適用する推奨最大長 [m]。分配器→分配器・STAGE0→分配器の
+    区間には適用しない(モジュールdocstring参照)。在庫最長を超える値を指定しても在庫最長に
+    丸める。
     """
     model_catalog = sorted(
         [{"name": e["name"], "ports": e["ports"]} for e in sync_constraints["splitter_inventory"]],
@@ -177,6 +199,9 @@ def compute_sync_unequal_plan(floors, cam_defs, sync_constraints):
     cable_inventory = sorted(
         [{"length_m": e["length_m"], "remaining": e["count"]} for e in sync_constraints["cable_inventory"]],
         key=lambda e: e["length_m"])
+    full_max_len = max(e["length_m"] for e in cable_inventory)
+    recommended = sync_constraints.get("recommended_camera_cable_len")
+    leaf_max_len = min(recommended, full_max_len) if recommended is not None else full_max_len
 
     splitter_usage, splitter_overage = {}, {}
     cable_usage, cable_overage = {}, {}
@@ -206,7 +231,8 @@ def compute_sync_unequal_plan(floors, cam_defs, sync_constraints):
 
         root = build_floor_tree(cam_ids, cam_xy, w, d, ox, oy, corner_s, floor_id,
                                  model_catalog, splitter_remaining, splitter_usage, splitter_overage,
-                                 cable_inventory, cable_usage, cable_overage, length_shortfall)
+                                 cable_inventory, cable_usage, cable_overage, length_shortfall,
+                                 leaf_max_len)
         group_root_xy[floor_id] = root["xy"]
 
         cut_local = seg_point(corner_s, w, d)

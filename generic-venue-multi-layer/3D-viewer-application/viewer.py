@@ -57,12 +57,15 @@ DEFAULT_MAX_LAN_CABLE_LEN = 30.0
 
 def load_constraints(here):
     """configs/constraints.json があれば読み込み、{"power": {"max_cable_len":},
-    "lan": {"max_cable_len":, "hub_inventory":}, "sync": {"splitter_inventory":, "cable_inventory":}}
-    を返す。ファイルが無い/キーが無い場合は既定値を使う。"""
+    "lan": {"max_cable_len":, "hub_inventory":}, "sync": {"splitter_inventory":, "cable_inventory":,
+    "recommended_camera_cable_len":}} を返す。ファイルが無い/キーが無い場合は既定値を使う。
+    "recommended_camera_cable_len"は任意(Noneなら未指定=在庫最長をそのまま使う。
+    sync_unequal.compute_sync_unequal_plan参照)。"""
     path = os.path.join(here, "configs", "constraints.json")
     constraints = {"power": {"max_cable_len": DEFAULT_MAX_POWER_CABLE_LEN},
                    "lan": {"max_cable_len": DEFAULT_MAX_LAN_CABLE_LEN, "hub_inventory": []},
-                   "sync": {"splitter_inventory": [], "cable_inventory": []}}
+                   "sync": {"splitter_inventory": [], "cable_inventory": [],
+                            "recommended_camera_cable_len": None}}
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             constraints.update(json.load(f))
