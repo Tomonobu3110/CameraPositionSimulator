@@ -21,6 +21,7 @@
       {"length_m": 30.0, "count": 2},
       {"length_m": 15.0, "count": 6},
       {"length_m": 8.0, "count": 36}
-    ]
+    ],
+    "recommended_camera_cable_len": 22.86
   }
 }

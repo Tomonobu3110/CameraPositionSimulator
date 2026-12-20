@@ -331,6 +331,100 @@ def use_splitter(name, count, remaining, usage, overage):
         overage[name] = overage.get(name, 0) + over
 
 
+def stage0_edge(floor_geom, floors, stage0_candidate_xy, host_floor, floor_id, target_xy):
+    """STAGE0(host_floorの壁上)から、floor_idのルート(target_xy)までの経路を求める。
+    同じフロアなら、host_floorの壁沿い経路だけでよい。別フロアの場合、STAGE0はhost_floor
+    の壁にしか物理的に存在できないので、まずhost_floorの壁沿いに「target_xyの真下
+    (同じx,y)」まで行き、そこから床の高さ分(floor_idのheight)だけ立ち上がり配線を
+    追加する、という2段構成にする(host_floorの壁からtarget_xyへの垂直方向の飛び降り/
+    斜め区間は作らない)。
+    floor_geom: {floor_id: (w,d,ox,oy,corner_s)}。floors: {floor_id: {"height":, ...}}。
+    戻り値: (required_m, path)。pathはSTAGE0の実位置から始まるworld座標のリスト。
+    """
+    w, d, ox, oy, corner_s = floor_geom[host_floor]
+    p = 2 * (w + d)
+    s0_local, drop0 = project_to_rect(stage0_candidate_xy[0] - ox, stage0_candidate_xy[1] - oy, w, d)
+    s_t_local, drop_t = project_to_rect(target_xy[0] - ox, target_xy[1] - oy, w, d)
+    s0 = (seg_s(*s0_local, w, d) - corner_s) % p
+    s_t = (seg_s(*s_t_local, w, d) - corner_s) % p
+    lo, hi = (s0, s_t) if s0 <= s_t else (s_t, s0)
+    path_local = wall_path(lo, hi, corner_s, w, d)
+    if s0 > s_t:
+        path_local = list(reversed(path_local))
+    # wall_pathの終点はhost_floorの壁上でのtarget_xyの投影点(drop_t分だけtarget_xyから
+    # ズレている)。host_floor自身の場合はdrop_t≈0(target_xyは元々host_floorの壁上に
+    # あるため重複点になるだけで無害)だが、別フロアの場合はこの投影点がtarget_xyの実座標と
+    # 一致しないため、最後にtarget_xy自身を足して引き込み線(drop)区間を描画に反映する。
+    path = [stage0_candidate_xy] + [(px + ox, py + oy) for px, py in path_local] + [target_xy]
+    height_extra = 0.0 if floor_id == host_floor else floors[floor_id]["height"]
+    required = abs(s_t - s0) + drop0 + drop_t + height_extra
+    return required, path
+
+
+def place_stage0(floors, floor_geom, group_root_xy, model_catalog, splitter_remaining,
+                  splitter_usage, splitter_overage, cable_inventory, cable_usage, cable_overage,
+                  length_shortfall):
+    """共有のSTAGE0(0段目分配器)を配置し、各フロアのルート(group_root_xy)までの配線を
+    求める(stage0_edge参照)。在庫消費・超過・length_shortfallの記録は呼び出し側から
+    渡された辞書/リストに直接積む(compute_sync_plan・sync_unequal.py双方から共有する
+    ための抽出。Lockitは短いケーブルでSTAGE0のすぐ隣に同居するだけなので、別個には
+    モデル化しない)。
+
+    group_root_xy: {floor_id: xy}(各フロアでSTAGE0に直結する最上位ノードの座標)。
+
+    戻り値: (stage0_info, per_floor_edge)。
+      stage0_info: {"name","ports","xy","floor"}
+      per_floor_edge: {floor_id: edge_dict}(edge_dictは"from":"stage0","to":"stage1"の
+                       辞書。呼び出し側で各グループのedgesリストの先頭にinsertする)。
+    """
+    n_groups = len(group_root_xy)
+    stage0_model = None
+    for m in sorted(model_catalog, key=lambda m: m["ports"]):
+        if effective_fanout(m["ports"]) >= n_groups and splitter_remaining.get(m["name"], 0) > 0:
+            stage0_model = m
+            break
+    if stage0_model is None:
+        stage0_model = min((m for m in model_catalog if effective_fanout(m["ports"]) >= n_groups),
+                            key=lambda m: m["ports"])
+    use_splitter(stage0_model["name"], 1, splitter_remaining, splitter_usage, splitter_overage)
+
+    # STAGE0はどこか1グループの壁際に置く(浮いた位置には置けない)。3グループのルートの
+    # 重心を仮の目安にしつつ、各フロアの壁に実際に載せた場合の「全配線のうち最大の実距離」
+    # を比較し、一番短く収まるフロアの壁上の点を採用する。
+    centroid = (sum(xy[0] for xy in group_root_xy.values()) / n_groups,
+                sum(xy[1] for xy in group_root_xy.values()) / n_groups)
+
+    best_host, best_xy, best_cost = None, None, None
+    for host_floor in group_root_xy:
+        w, d, ox, oy, _corner_s = floor_geom[host_floor]
+        proj, _drop = project_to_rect(centroid[0] - ox, centroid[1] - oy, w, d)
+        candidate_xy = (proj[0] + ox, proj[1] + oy)
+        cost = max(stage0_edge(floor_geom, floors, candidate_xy, host_floor, fid, xy1)[0]
+                   for fid, xy1 in group_root_xy.items())
+        if best_cost is None or cost < best_cost:
+            best_host, best_xy, best_cost = host_floor, candidate_xy, cost
+    stage0_xy = best_xy
+
+    per_floor_edge = {}
+    for floor_id, xy in group_root_xy.items():
+        required, path = stage0_edge(floor_geom, floors, stage0_xy, best_host, floor_id, xy)
+        entry, over, shortfall = choose_cable(required, cable_inventory)
+        use_cable(entry, 1, cable_usage, cable_overage)
+        per_floor_edge[floor_id] = {
+            "from": "stage0", "to": "stage1", "cable_len_m": entry["length_m"],
+            "required_max_m": required, "count": 1, "over_inventory": over, "length_shortfall_m": shortfall,
+            "path": path,
+        }
+        if shortfall > 0:
+            length_shortfall.append({"group": floor_id, "from": "stage0", "to": "stage1",
+                                     "required_m": required, "longest_available_m": entry["length_m"],
+                                     "shortfall_m": shortfall})
+
+    stage0_info = {"name": stage0_model["name"], "ports": stage0_model["ports"], "xy": stage0_xy,
+                    "floor": best_host}
+    return stage0_info, per_floor_edge
+
+
 def compute_sync_plan(floors, cam_defs, sync_constraints, max_depth=6):
     """floors: {floor_id: {"wiring_perimeter": {...}}}(順序保持、=同期グループ)。
     cam_defs: {camera_id: {"x","y","floor",...}}。target_xyは不要(sync.pyのカット点は
@@ -356,6 +450,7 @@ def compute_sync_plan(floors, cam_defs, sync_constraints, max_depth=6):
       "inventory_usage": {"splitters": {name:count}, "cables": {length_m:count}},
       "inventory_overage": {"splitters": {name:over}, "cables": {length_m:over}},
       "length_shortfall": [{"group","from","to","required_m","longest_available_m","shortfall_m"}, ...],
+      "max_cable_len_m": 在庫カタログに存在する最長のケーブル規格長 [m],
     }
     """
     model_catalog = sorted(
@@ -432,84 +527,17 @@ def compute_sync_plan(floors, cam_defs, sync_constraints, max_depth=6):
             "corner_xy": (cut_local[0] + ox, cut_local[1] + oy),
         }
 
-    # 0段目(共有)。3グループ以上を賄える最小の分配器モデルを優先する。
-    n_groups = len(group_stage1_xy)
-    stage0_model = None
-    for m in sorted(model_catalog, key=lambda m: m["ports"]):
-        if effective_fanout(m["ports"]) >= n_groups and splitter_remaining.get(m["name"], 0) > 0:
-            stage0_model = m
-            break
-    if stage0_model is None:
-        stage0_model = min((m for m in model_catalog if effective_fanout(m["ports"]) >= n_groups),
-                            key=lambda m: m["ports"])
-    use_splitter(stage0_model["name"], 1, splitter_remaining, splitter_usage, splitter_overage)
-
-    # STAGE0はどこか1グループの壁際に置く(浮いた位置には置けない)。3グループの1段目の
-    # 重心を仮の目安にしつつ、各フロアの壁に実際に載せた場合の「3本の配線のうち最大の実距離」
-    # を比較し、一番短く収まるフロアの壁上の点を採用する。Lockitは短いケーブルでSTAGE0の
-    # すぐ隣(同じ機材ラック)に同居するだけなので、別個にモデル化しない。
-    centroid = (sum(xy[0] for xy in group_stage1_xy.values()) / n_groups,
-                sum(xy[1] for xy in group_stage1_xy.values()) / n_groups)
-
-    def stage0_edge(stage0_candidate_xy, host_floor, floor_id, target_xy):
-        """STAGE0(host_floorの壁上)から、floor_idの1段目(target_xy)までの経路を求める。
-        同じフロアなら、host_floorの壁沿い経路だけでよい。別フロアの場合、STAGE0はhost_floor
-        の壁にしか物理的に存在できないので、まずhost_floorの壁沿いに「target_xyの真下
-        (同じx,y)」まで行き、そこから床の高さ分(floor_idのheight)だけ立ち上がり配線を
-        追加する、という2段構成にする(host_floorの壁からtarget_xyへの垂直方向の飛び降り/
-        斜め区間は作らない)。
-        戻り値: (required_m, path)。pathはSTAGE0の実位置から始まるworld座標のリスト。
-        """
-        w, d, ox, oy, corner_s = floor_geom[host_floor]
-        p = 2 * (w + d)
-        s0_local, drop0 = project_to_rect(stage0_candidate_xy[0] - ox, stage0_candidate_xy[1] - oy, w, d)
-        s_t_local, drop_t = project_to_rect(target_xy[0] - ox, target_xy[1] - oy, w, d)
-        s0 = (seg_s(*s0_local, w, d) - corner_s) % p
-        s_t = (seg_s(*s_t_local, w, d) - corner_s) % p
-        lo, hi = (s0, s_t) if s0 <= s_t else (s_t, s0)
-        path_local = wall_path(lo, hi, corner_s, w, d)
-        if s0 > s_t:
-            path_local = list(reversed(path_local))
-        # wall_pathの終点はhost_floorの壁上でのtarget_xyの投影点(drop_t分だけtarget_xyから
-        # ズレている)。host_floor自身の場合はdrop_t≈0(target_xyは元々host_floorの壁上に
-        # あるため重複点になるだけで無害)だが、別フロアの場合はこの投影点がtarget_xyの実座標と
-        # 一致しないため、最後にtarget_xy自身を足して引き込み線(drop)区間を描画に反映する
-        # (requiredの計算にはdrop_tが元々含まれているが、pathには未反映だったバグ)。
-        path = [stage0_candidate_xy] + [(px + ox, py + oy) for px, py in path_local] + [target_xy]
-        height_extra = 0.0 if floor_id == host_floor else floors[floor_id]["height"]
-        required = abs(s_t - s0) + drop0 + drop_t + height_extra
-        return required, path
-
-    best_host, best_xy, best_cost = None, None, None
-    for host_floor in group_stage1_xy:
-        w, d, ox, oy, _corner_s = floor_geom[host_floor]
-        proj, _drop = project_to_rect(centroid[0] - ox, centroid[1] - oy, w, d)
-        candidate_xy = (proj[0] + ox, proj[1] + oy)
-        cost = max(stage0_edge(candidate_xy, host_floor, fid, xy1)[0]
-                   for fid, xy1 in group_stage1_xy.items())
-        if best_cost is None or cost < best_cost:
-            best_host, best_xy, best_cost = host_floor, candidate_xy, cost
-    stage0_xy = best_xy
-
-    for floor_id, xy in group_stage1_xy.items():
-        required, path = stage0_edge(stage0_xy, best_host, floor_id, xy)
-        entry, over, shortfall = choose_cable(required, cable_inventory)
-        use_cable(entry, 1, cable_usage, cable_overage)
-        groups_result[floor_id]["edges"].insert(0, {
-            "from": "stage0", "to": "stage1", "cable_len_m": entry["length_m"],
-            "required_max_m": required, "count": 1, "over_inventory": over, "length_shortfall_m": shortfall,
-            "path": path,
-        })
-        if shortfall > 0:
-            length_shortfall.append({"group": floor_id, "from": "stage0", "to": "stage1",
-                                     "required_m": required, "longest_available_m": entry["length_m"],
-                                     "shortfall_m": shortfall})
+    stage0_info, per_floor_edge = place_stage0(
+        floors, floor_geom, group_stage1_xy, model_catalog, splitter_remaining,
+        splitter_usage, splitter_overage, cable_inventory, cable_usage, cable_overage, length_shortfall)
+    for floor_id, edge in per_floor_edge.items():
+        groups_result[floor_id]["edges"].insert(0, edge)
 
     return {
-        "stage0": {"name": stage0_model["name"], "ports": stage0_model["ports"], "xy": stage0_xy,
-                   "floor": best_host},
+        "stage0": stage0_info,
         "groups": groups_result,
         "inventory_usage": {"splitters": splitter_usage, "cables": cable_usage},
         "inventory_overage": {"splitters": splitter_overage, "cables": cable_overage},
         "length_shortfall": length_shortfall,
+        "max_cable_len_m": max_cable_len,
     }
